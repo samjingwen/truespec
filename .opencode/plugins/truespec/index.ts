@@ -320,8 +320,8 @@ export default Plugin.define({
           await changeBindings(known => [...known.filter(item => item.connection_id !== binding.connection_id), binding]);
           bridge(binding);
           const reviewText = url.href === local.href
-            ? `[Local](${local.href})`
-            : `[Tailnet](${url.href}) · [Local](${local.href})`;
+            ? local.href
+            : `${url.href}\n${local.href}`;
           await ctx.session.prompt({
             sessionID,
             text: reviewText,

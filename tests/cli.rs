@@ -765,8 +765,10 @@ fn init_installs_and_protects_the_complete_opencode_bundle() {
     assert!(generated_plugin.contains("output.url"));
     assert!(generated_plugin.contains("connection_id: output.connection_id"));
     assert!(!generated_plugin.contains("{ ...output, sessionID"));
-    assert!(generated_plugin.contains("`[Local](${local.href})`"));
-    assert!(generated_plugin.contains("`[Tailnet](${url.href}) · [Local](${local.href})`"));
+    assert!(generated_plugin.contains("? local.href"));
+    assert!(generated_plugin.contains(": `${url.href}\\n${local.href}`"));
+    assert!(!generated_plugin.contains("[Tailnet]("));
+    assert!(!generated_plugin.contains("[Local]("));
     assert!(generated_plugin.contains("ctx.session.prompt"));
     assert!(generated_plugin.contains("resume: false"));
     assert!(!generated_plugin.contains("ctx.session.synthetic"));

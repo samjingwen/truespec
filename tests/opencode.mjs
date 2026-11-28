@@ -251,7 +251,7 @@ fi
   assert.match(selectedViewer, /^https:\/\/device\.example\.ts\.net:18443\//);
   let selected = new URL(selectedViewer);
   let viewer = new URL(`${selected.pathname}${selected.search}`, initialService.endpoint).href;
-  const tailnetMessage = `[Tailnet](${selectedViewer}) · [Local](${viewer})`;
+  const tailnetMessage = `${selectedViewer}\n${viewer}`;
   const tailnetReviewStrings = (await reviewStringsFor(chat))
     .filter(value => value.includes(selectedViewer));
   assert.ok(tailnetReviewStrings.length > 0);
@@ -442,7 +442,7 @@ fi
     reviewStringsBeforeLocalRestart,
     await reviewStringsFor(chat),
   ).filter(value => value.includes(viewer));
-  const localMessage = `[Local](${viewer})`;
+  const localMessage = viewer;
   assert.ok(localReviewStrings.length > 0);
   assert.ok(localReviewStrings.every(value => value === localMessage));
   await delay(300);
