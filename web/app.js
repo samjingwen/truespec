@@ -133,6 +133,15 @@ function saveGeneralComposerCollapsed(value) {
   catch { /* A private browser may refuse persistence. */ }
 }
 
+function syncDocumentToolbarOffset() {
+  const toolbar = elements["doc-toolbar"];
+  if (toolbar.hidden) return;
+  const offset = toolbar.getBoundingClientRect().bottom - reader.getBoundingClientRect().top;
+  if (offset > 0) {
+    document.documentElement.style.setProperty("--doc-toolbar-offset", `${offset}px`);
+  }
+}
+
 function updateGeneralComposerDisclosure() {
   const pending = !!generalComment.value.trim();
   generalComposer.dataset.collapsed = String(generalComposerCollapsed);
@@ -456,6 +465,7 @@ function renderPage() {
     textState("line-error", "Choose a new target in this document to move this draft.");
   }
   controls();
+  requestAnimationFrame(syncDocumentToolbarOffset);
 }
 
 async function loadDoc(id, fragment = "", refresh = false) {
@@ -1408,8 +1418,10 @@ window.addEventListener("scroll", scheduleSelectionAction, { passive: true, capt
 window.addEventListener("resize", scheduleLineOutline, { passive: true });
 window.addEventListener("resize", scheduleSelectionAction, { passive: true });
 window.addEventListener("resize", applyReviewWidth, { passive: true });
+window.addEventListener("resize", syncDocumentToolbarOffset, { passive: true });
 window.visualViewport?.addEventListener("resize", scheduleLineOutline, { passive: true });
 window.visualViewport?.addEventListener("resize", scheduleSelectionAction, { passive: true });
+window.visualViewport?.addEventListener("resize", syncDocumentToolbarOffset, { passive: true });
 window.visualViewport?.addEventListener("scroll", scheduleLineOutline, { passive: true });
 window.visualViewport?.addEventListener("scroll", scheduleSelectionAction, { passive: true });
 document.addEventListener("selectionchange", captureSelection);
