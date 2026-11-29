@@ -280,7 +280,7 @@ dialog p { color: var(--quiet); font-size: 0.89rem; }
   .layout[data-review-open="true"] .review { visibility: visible; pointer-events: auto; transform: translateX(0); transition-delay: 0s; }
   .layout[data-documents-open="true"] .edge-toggle,
   .layout[data-review-open="true"] .edge-toggle { display: none; }
-  .edge-toggle { position: fixed; top: calc(var(--header-height) + 0.75rem); z-index: 2; }
+  .edge-toggle { position: fixed; top: calc(var(--header-height) + 1.1rem); z-index: 2; }
   .layout[data-review-expanded="true"] .review { left: 0; right: 0; width: 100vw; border-left: 0; visibility: visible; pointer-events: auto; transform: translateX(0); transition-delay: 0s; }
   .layout[data-review-expanded="true"] .navigation { visibility: hidden; pointer-events: none; transform: translateX(-100%); }
   .review-resizer { display: none; }
