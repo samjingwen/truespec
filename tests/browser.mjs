@@ -290,19 +290,31 @@ async function exercise(mode, width) {
       ` : `
         await page.wait("#documents-toggle[aria-expanded='false']");
         await page.wait("#review-toggle[aria-expanded='false']");
+        await page.wait(60);
         const edgeTogglePlacement = await page.eval(() => {
-          const headerBottom = document.querySelector(".app-header").getBoundingClientRect().bottom;
+          const toolbar = document.querySelector("#doc-toolbar").getBoundingClientRect();
+          const documents = document.querySelector("#documents-toggle").getBoundingClientRect();
+          const review = document.querySelector("#review-toggle").getBoundingClientRect();
+          const firstBlock = document.querySelector("#article > :first-child").getBoundingClientRect();
           return {
-            documentsOffset: document.querySelector("#documents-toggle").getBoundingClientRect().top
-              - headerBottom,
-            reviewOffset: document.querySelector("#review-toggle").getBoundingClientRect().top
-              - headerBottom,
+            toolbarBottom: toolbar.bottom,
+            documents: { top: documents.top, right: documents.right, bottom: documents.bottom },
+            review: { top: review.top, left: review.left, bottom: review.bottom },
+            firstBlock: {
+              top: firstBlock.top,
+              left: firstBlock.left,
+              right: firstBlock.right,
+            },
           };
         });
-        check(Math.abs(edgeTogglePlacement.documentsOffset - edgeTogglePlacement.reviewOffset) <= 0.5
-          && edgeTogglePlacement.documentsOffset >= 16
-          && edgeTogglePlacement.documentsOffset <= 17,
-          "Mobile edge toggles share the lowered 1.1rem offset: "
+        check(Math.abs(edgeTogglePlacement.documents.top - edgeTogglePlacement.review.top) <= 0.5
+          && edgeTogglePlacement.documents.top >= edgeTogglePlacement.toolbarBottom + 6
+          && edgeTogglePlacement.review.top >= edgeTogglePlacement.toolbarBottom + 6
+          && edgeTogglePlacement.firstBlock.top >= edgeTogglePlacement.documents.bottom + 6
+          && edgeTogglePlacement.firstBlock.top >= edgeTogglePlacement.review.bottom + 6
+          && edgeTogglePlacement.documents.right <= edgeTogglePlacement.firstBlock.left
+          && edgeTogglePlacement.review.left >= edgeTogglePlacement.firstBlock.right,
+          "Mobile edge toggles sit below the toolbar without covering document content: "
             + JSON.stringify(edgeTogglePlacement));
         await page.click("#documents-toggle");
         await page.wait("#sidebar-backdrop:not([hidden])");
