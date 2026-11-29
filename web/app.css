@@ -281,9 +281,7 @@ dialog p { color: var(--quiet); font-size: 0.89rem; }
   .layout[data-review-open="true"] .review { visibility: visible; pointer-events: auto; transform: translateX(0); transition-delay: 0s; }
   .layout[data-documents-open="true"] .edge-toggle,
   .layout[data-review-open="true"] .edge-toggle { display: none; }
-  .reader-inner { padding-inline: 3rem; }
   .edge-toggle { position: fixed; top: calc(var(--header-height) + var(--doc-toolbar-offset) + 0.5rem); z-index: 2; }
-  .prose > :first-child { margin-top: 3.15rem; }
   .layout[data-review-expanded="true"] .review { left: 0; right: 0; width: 100vw; border-left: 0; visibility: visible; pointer-events: auto; transform: translateX(0); transition-delay: 0s; }
   .layout[data-review-expanded="true"] .navigation { visibility: hidden; pointer-events: none; transform: translateX(-100%); }
   .review-resizer { display: none; }
@@ -291,7 +289,7 @@ dialog p { color: var(--quiet); font-size: 0.89rem; }
 @media (max-width: 43rem) {
   .app-header { padding-inline: 0.8rem; }
   .review { width: min(100vw, 22rem); }
-  .reader-inner { max-width: 43rem; }
+  .reader-inner { padding-inline: 1.4rem 1rem; max-width: 43rem; }
   .prose h1 { font-size: 1.88rem; }
   .button, .text-button, .doc-link { min-height: 2rem; }
 }
