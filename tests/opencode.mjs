@@ -58,7 +58,13 @@ function fakeModel(request, response) {
     const payload = JSON.parse(Buffer.concat(chunks).toString());
     const messages = payload.messages || [];
     const userIndex = messages.findLastIndex(item => item.role === "user");
-    const text = JSON.stringify(messages[userIndex]?.content || "");
+    const content = messages[userIndex]?.content;
+    const text = typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content.map(item => typeof item === "string" ? item : item?.text || "").join("\n")
+        : "";
+    const reviewLinks = /<truespec_review_links>\s*([\s\S]*?)\s*<\/truespec_review_links>/.exec(text)?.[1];
     const round = text.includes("Use markdown revision.")
       ? "Markdown revision."
       : text.includes("Use revision two.")
@@ -69,9 +75,11 @@ function fakeModel(request, response) {
     const model = payload.model;
     const replay = messages.slice(userIndex + 1).some(item => item.role === "tool");
     const tool = payload.tools?.find(item => item.function?.name?.endsWith("rewrite_fixture"))?.function?.name;
-    let delta = { content: round ? `I updated the document. ${round}` : "Review fixture." };
+    let delta = {
+      content: reviewLinks || (round ? `I updated the document. ${round}` : "Review fixture."),
+    };
     let finish = "stop";
-    if (round && !replay) {
+    if (!reviewLinks && round && !replay) {
       assert.ok(tool, "The model request must expose the isolated Markdown edit tool");
       delta = { tool_calls: [{ index: 0, id: `call_${randomUUID()}`, type: "function",
         function: { name: tool, arguments: JSON.stringify({ revision: round }) } }] };
@@ -214,13 +222,13 @@ fi
   const command = { name: "truespec-review", text: "" };
   const invoke = path => cliRequest("POST", `${path}/command`, command);
   const initialProviderRequests = providerRequests;
-  const initialAssistantMessages = JSON.stringify(await openCode(`${chat}/message?type=assistant`));
   const opened = await invoke(chat);
   assert.ok(opened.ok, `${opened.text}\n${log}`);
   const notesFor = async path => {
     const inbox = await openCode(`${path}/inbox`);
-    const messages = await openCode(`${path}/message?type=user`);
-    return [...new Set(JSON.stringify([inbox, messages]).match(
+    const user = await openCode(`${path}/message?type=user`);
+    const synthetic = await openCode(`${path}/message?type=synthetic`);
+    return [...new Set(JSON.stringify([inbox, user, synthetic]).match(
       /(?:http:\/\/127\.0\.0\.1:\d+|https:\/\/device\.example\.ts\.net:18443)\/w\/[a-z0-9-]+\/\?review=[a-z0-9-]+/g,
     ) || [])];
   };
@@ -236,38 +244,44 @@ fi
   ];
   const reviewStringsFor = async path =>
     stringValues(await reviewPayloadFor(path));
-  const addedStrings = (before, after) => {
-    const remaining = new Map();
-    before.forEach(value => remaining.set(value, (remaining.get(value) || 0) + 1));
-    return after.filter(value => {
-      const count = remaining.get(value) || 0;
-      if (!count) return true;
-      remaining.set(value, count - 1);
-      return false;
-    });
-  };
+  const assistantStringsFor = async path =>
+    stringValues(await openCode(`${path}/message?type=assistant`));
+  const childrenFor = async sessionID =>
+    (await openCode("/api/session")).data.filter(item => item.parentID === sessionID);
   const getNotes = () => notesFor(chat);
   const selectedViewer = await until("TrueSpec viewer URL published to the paired chat", async () => (await getNotes())[0]);
   assert.match(selectedViewer, /^https:\/\/device\.example\.ts\.net:18443\//);
   let selected = new URL(selectedViewer);
   let viewer = new URL(`${selected.pathname}${selected.search}`, initialService.endpoint).href;
-  const tailnetMessage = `${selectedViewer}\n${viewer}`;
-  const tailnetReviewStrings = (await reviewStringsFor(chat))
-    .filter(value => value.includes(selectedViewer));
-  assert.ok(tailnetReviewStrings.length > 0);
-  assert.ok(tailnetReviewStrings.every(value => value === tailnetMessage));
-  await delay(300);
-  assert.equal(providerRequests, initialProviderRequests);
-  assert.equal(
-    JSON.stringify(await openCode(`${chat}/message?type=assistant`)),
-    initialAssistantMessages,
-  );
+  const tailnetMessage = `[Tailnet](${selectedViewer}) · [Local](${viewer})`;
+  const firstChild = await until("review-link child session", async () =>
+    (await childrenFor(session.id))[0]);
+  await until("agent-rendered tailnet review links", async () => {
+    const values = (await assistantStringsFor(`/api/session/${firstChild.id}`))
+      .filter(value => value.includes(selectedViewer));
+    return values.length > 0 && values.every(value => value === tailnetMessage);
+  });
+  const parentNotice = JSON.stringify(await openCode(`${chat}/message?type=synthetic`));
+  assert.match(parentNotice, new RegExp(firstChild.id));
+  assert.match(parentNotice, /"source":"subagent"/);
+  assert.match(parentNotice, /"state":"completed"/);
+  assert.ok(providerRequests > initialProviderRequests);
   const review = selected.searchParams.get("review");
   assert.ok(review);
   const competing = await invoke(`/api/session/${other.id}`);
   assert.ok(!competing.ok && /different chat/.test(competing.text), `Pairing a different chat: ${competing.text}`);
+  const childIDsBeforeReattach = new Set((await childrenFor(session.id)).map(child => child.id));
   const reopened = await invoke(chat);
   assert.ok(reopened.ok, reopened.text);
+  const secondChild = await until("reattached review-link child", async () => {
+    const children = await childrenFor(session.id);
+    return children.find(child => !childIDsBeforeReattach.has(child.id));
+  });
+  await until("reattached agent-rendered review links", async () => {
+    const values = (await assistantStringsFor(`/api/session/${secondChild.id}`))
+      .filter(value => value.includes(selectedViewer));
+    return values.length > 0 && values.every(value => value === tailnetMessage);
+  });
   assert.deepEqual(await getNotes(), [selectedViewer, viewer]);
 
   const route = `/api/reviews/${review}`;
@@ -418,13 +432,13 @@ fi
         text: stdout.trim() || stderr.trim(),
       }));
   });
-  const reviewStringsBeforeLocalRestart = await reviewStringsFor(chat);
+  const childIDsBeforeLocalRestart = new Set(
+    (await childrenFor(session.id)).map(child => child.id),
+  );
   const beforeRestart = JSON.parse((await lifecycle(["status", "--json"])).text);
   assert.equal(beforeRestart.tailnet.enabled, true);
   assert.equal((await lifecycle(["down", "--json"])).ok, true);
   const providerRequestsBeforeLocalReview = providerRequests;
-  const assistantMessagesBeforeLocalReview =
-    JSON.stringify(await openCode(`${chat}/message?type=assistant`));
   const reopenedAfterRestart = await invoke(chat);
   assert.ok(reopenedAfterRestart.ok, reopenedAfterRestart.text);
   const afterRestart = await until("shared service recovery after restart", async () => {
@@ -438,19 +452,17 @@ fi
   assert.notEqual(afterRestart.pid, beforeRestart.pid);
   const previousViewer = new URL(viewer);
   viewer = new URL(`${previousViewer.pathname}${previousViewer.search}`, afterRestart.endpoint).href;
-  const localReviewStrings = addedStrings(
-    reviewStringsBeforeLocalRestart,
-    await reviewStringsFor(chat),
-  ).filter(value => value.includes(viewer));
-  const localMessage = viewer;
-  assert.ok(localReviewStrings.length > 0);
-  assert.ok(localReviewStrings.every(value => value === localMessage));
-  await delay(300);
-  assert.equal(providerRequests, providerRequestsBeforeLocalReview);
-  assert.equal(
-    JSON.stringify(await openCode(`${chat}/message?type=assistant`)),
-    assistantMessagesBeforeLocalReview,
-  );
+  const localMessage = `[Local](${viewer})`;
+  const localChild = await until("local review-link child", async () => {
+    const children = await childrenFor(session.id);
+    return children.find(child => !childIDsBeforeLocalRestart.has(child.id));
+  });
+  await until("agent-rendered local review link", async () => {
+    const values = (await assistantStringsFor(`/api/session/${localChild.id}`))
+      .filter(value => value.includes(viewer));
+    return values.length > 0 && values.every(value => value === localMessage);
+  });
+  assert.ok(providerRequests > providerRequestsBeforeLocalReview);
 
   const secondBatch = await round("Use revision two.", "Revision two.", true);
   assert.equal((await board()).comments.filter(comment => comment.delivery === "replied").length, 2);
