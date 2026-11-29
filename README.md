@@ -232,11 +232,11 @@ The command takes no arguments.
 It reads `truespec/config/project.json`, ensures the shared service is healthy, and opens or resumes one workspace-scoped review paired with that exact OpenCode chat and worktree.
 Several initialized repositories can keep independent reviews open through the same service.
 It does not open a browser automatically.
-After the review is fully initialized and its delivery bridge starts, it creates a small child agent session that responds with compact clickable Markdown links.
+The conversation shows **Starting TrueSpec review...** before attachment begins.
+After the review is fully initialized and its delivery bridge starts, the main agent responds with compact clickable Markdown links in the same conversation.
 Local mode reports **Local** once.
 Tailnet mode reports **Tailnet** first and **Local** second.
-The parent receives a completion notice that opens the child conversation.
-The child prompt and assistant response remain in child history and use model tokens.
+The link prompt and assistant response remain in the invoking conversation and use model tokens.
 
 ```markdown
 [Tailnet](https://device.example.ts.net:8443/w/<workspace>/?review=<review>) · [Local](http://127.0.0.1:47371/w/<workspace>/?review=<review>)

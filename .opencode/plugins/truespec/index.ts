@@ -280,8 +280,15 @@ export default Plugin.define({
       editor.add({
         name: "truespec-review",
         description: "Review this initialized repository in TrueSpec",
-        async execute({ sessionID, prompt }) {
+        async execute({ sessionID, prompt, delivery }) {
           if (prompt.text.trim()) throw new Error("Use /truespec-review without arguments.");
+          await ctx.session.synthetic({
+            sessionID,
+            text: "Starting TrueSpec review...",
+            description: "Starting TrueSpec review...",
+            metadata: { truespec: { kind: "review_start" } },
+            resume: false,
+          });
           const chat = await ctx.session.get({ sessionID });
           const chatDirectory = await realpath(chat.location.directory);
           const output = await run(["attach", "--kind", "opencode", "--destination", sessionID, "--label", "OpenCode"], chatDirectory);
@@ -329,67 +336,13 @@ export default Plugin.define({
             reviewLinks,
             "</truespec_review_links>",
           ].join("\n");
-          void (async () => {
-            const child = await ctx.session.create({
-              parentID: sessionID,
-              title: "TrueSpec review links",
-              agent: chat.agent,
-              model: chat.model,
-            });
-            await ctx.session.prompt({
-              sessionID: child.id,
-              text: reviewPrompt,
-              resume: true,
-              metadata: { truespec: { kind: "review_links", review_id: binding.review_id } },
-            });
-            await ctx.session.wait({ sessionID: child.id });
-            const messages = await ctx.session.context({ sessionID: child.id });
-            const response = messages
-              .filter(message => record(message) && message.type === "assistant"
-                && record(message.time) && typeof message.time.completed === "number" && !message.error)
-              .at(-1);
-            const textParts = record(response) && Array.isArray(response.content)
-              ? response.content.filter(
-                part => record(part) && part.type === "text" && typeof part.text === "string",
-              )
-              : [];
-            const responseText = textParts.length === 1
-              ? (textParts[0] as { text: string }).text
-              : "";
-            if (responseText !== reviewLinks) {
-              throw new Error("The review-link child returned unexpected text.");
-            }
-            let noticeError: unknown;
-            for (let attempt = 0; attempt < 3; attempt += 1) {
-              try {
-                await ctx.session.synthetic({
-                  id: `msg_truespec_links_${child.id.replaceAll("-", "")}`,
-                  sessionID,
-                  text: reviewLinks,
-                  description: "TrueSpec review links",
-                  metadata: {
-                    source: "subagent",
-                    childID: child.id,
-                    agent: chat.agent,
-                    state: "completed",
-                    truespec: { kind: "review_links", review_id: binding.review_id },
-                  },
-                  resume: false,
-                });
-                noticeError = undefined;
-                break;
-              } catch (error) {
-                noticeError = error;
-                if (attempt < 2) await delay(250 * 2 ** attempt, undefined, { signal });
-              }
-            }
-            if (noticeError) throw noticeError;
-          })()
-            .catch(error => {
-              if (!signal.aborted) {
-                console.warn("TrueSpec could not render review links:", error instanceof Error ? error.message : "Unknown error.");
-              }
-            });
+          await ctx.session.prompt({
+            ...prompt,
+            sessionID,
+            text: reviewPrompt,
+            delivery,
+            metadata: { truespec: { kind: "review_links", review_id: binding.review_id } },
+          });
         },
       });
     });
