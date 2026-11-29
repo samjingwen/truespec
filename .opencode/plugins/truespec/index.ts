@@ -319,14 +319,77 @@ export default Plugin.define({
           }
           await changeBindings(known => [...known.filter(item => item.connection_id !== binding.connection_id), binding]);
           bridge(binding);
-          const reviewText = url.href === local.href
-            ? local.href
-            : `${url.href}\n${local.href}`;
-          await ctx.session.prompt({
-            sessionID,
-            text: reviewText,
-            resume: false,
-          });
+          const reviewLinks = url.href === local.href
+            ? `[Local](${local.href})`
+            : `[Tailnet](${url.href}) · [Local](${local.href})`;
+          const reviewPrompt = [
+            "Reply with exactly the Markdown line between the delimiters below.",
+            "Do not add code fences or explanation, and do not call tools.",
+            "<truespec_review_links>",
+            reviewLinks,
+            "</truespec_review_links>",
+          ].join("\n");
+          void (async () => {
+            const child = await ctx.session.create({
+              parentID: sessionID,
+              title: "TrueSpec review links",
+              agent: chat.agent,
+              model: chat.model,
+            });
+            await ctx.session.prompt({
+              sessionID: child.id,
+              text: reviewPrompt,
+              resume: true,
+              metadata: { truespec: { kind: "review_links", review_id: binding.review_id } },
+            });
+            await ctx.session.wait({ sessionID: child.id });
+            const messages = await ctx.session.context({ sessionID: child.id });
+            const response = messages
+              .filter(message => record(message) && message.type === "assistant"
+                && record(message.time) && typeof message.time.completed === "number" && !message.error)
+              .at(-1);
+            const textParts = record(response) && Array.isArray(response.content)
+              ? response.content.filter(
+                part => record(part) && part.type === "text" && typeof part.text === "string",
+              )
+              : [];
+            const responseText = textParts.length === 1
+              ? (textParts[0] as { text: string }).text
+              : "";
+            if (responseText !== reviewLinks) {
+              throw new Error("The review-link child returned unexpected text.");
+            }
+            let noticeError: unknown;
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+              try {
+                await ctx.session.synthetic({
+                  id: `msg_truespec_links_${child.id.replaceAll("-", "")}`,
+                  sessionID,
+                  text: reviewLinks,
+                  description: "TrueSpec review links",
+                  metadata: {
+                    source: "subagent",
+                    childID: child.id,
+                    agent: chat.agent,
+                    state: "completed",
+                    truespec: { kind: "review_links", review_id: binding.review_id },
+                  },
+                  resume: false,
+                });
+                noticeError = undefined;
+                break;
+              } catch (error) {
+                noticeError = error;
+                if (attempt < 2) await delay(250 * 2 ** attempt, undefined, { signal });
+              }
+            }
+            if (noticeError) throw noticeError;
+          })()
+            .catch(error => {
+              if (!signal.aborted) {
+                console.warn("TrueSpec could not render review links:", error instanceof Error ? error.message : "Unknown error.");
+              }
+            });
         },
       });
     });

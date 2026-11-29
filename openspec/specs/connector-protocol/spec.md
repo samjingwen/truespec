@@ -82,26 +82,33 @@ An old browser tab SHALL remain on its original workspace, review, and origin af
 
 ### Requirement: Present review URLs in the coding conversation
 
-An installed integration SHALL present the available review destinations as raw canonical URLs in a normal conversation message.
-It SHALL admit that message without requesting an agent response and SHALL NOT launch a browser automatically.
+An installed integration SHALL create a child agent session that returns an exact Markdown-only response containing the available review links.
+The parent conversation SHALL receive a completion notice that navigates to that child.
+It SHALL NOT launch a browser automatically.
 
 #### Scenario: Present a local review URL
 
 - **WHEN** an integration opens a review in local mode
-- **THEN** its conversation message contains exactly the canonical loopback review URL
-- **AND** it contains no label or explanatory text
+- **THEN** the child assistant response contains exactly `[Local](<loopback-review-url>)`
+- **AND** the label links to the canonical loopback review URL
 
 #### Scenario: Present tailnet and local review URLs
 
 - **WHEN** an integration opens a review in tailnet mode
-- **THEN** its conversation message contains the canonical tailnet review URL on the first line and canonical loopback review URL on the second line
-- **AND** it contains no labels or explanatory text
+- **THEN** the child assistant response contains exactly `[Tailnet](<tailnet-review-url>) · [Local](<loopback-review-url>)`
+- **AND** each label links to its canonical review URL
 
 #### Scenario: Admit links without an agent turn
 
 - **WHEN** an integration presents review URLs
-- **THEN** OpenCode stores a normal user message without issuing a model request or creating an assistant response
-- **AND** the message is available to future conversation context
+- **THEN** OpenCode issues a model request and stores the resulting assistant response
+- **AND** the instruction and response remain in the child conversation history
+
+#### Scenario: Navigate from the parent to review links
+
+- **WHEN** the review-link child becomes idle after responding
+- **THEN** the parent receives a completion notice associated with that child session
+- **AND** activating the notice opens the child conversation
 
 #### Scenario: Present URLs without launching a browser
 
