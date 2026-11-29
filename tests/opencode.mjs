@@ -220,69 +220,74 @@ fi
   await mkdir(join(awayWorkspace, ".git"), { recursive: true });
   const chat = `/api/session/${session.id}`;
   const command = { name: "truespec-review", text: "" };
-  const invoke = path => cliRequest("POST", `${path}/command`, command);
+  const invoke = (path, delivery) => cliRequest("POST", `${path}/command`, {
+    ...command,
+    ...(delivery ? { delivery } : {}),
+  });
   const initialProviderRequests = providerRequests;
   const opened = await invoke(chat);
   assert.ok(opened.ok, `${opened.text}\n${log}`);
-  const notesFor = async path => {
-    const inbox = await openCode(`${path}/inbox`);
-    const user = await openCode(`${path}/message?type=user`);
-    const synthetic = await openCode(`${path}/message?type=synthetic`);
-    return [...new Set(JSON.stringify([inbox, user, synthetic]).match(
+  const messagesFor = async (path, type) => {
+    const response = await openCode(`${path}/message?type=${type}`);
+    return Array.isArray(response) ? response : response.data;
+  };
+  const assistantTextsFor = async path => (await messagesFor(path, "assistant"))
+    .flatMap(message => Array.isArray(message.content)
+      ? message.content.filter(part => part?.type === "text").map(part => part.text)
+      : []);
+  const reviewUrlsFor = async path =>
+    [...new Set((await assistantTextsFor(path)).join("\n").match(
       /(?:http:\/\/127\.0\.0\.1:\d+|https:\/\/device\.example\.ts\.net:18443)\/w\/[a-z0-9-]+\/\?review=[a-z0-9-]+/g,
     ) || [])];
-  };
   const stringValues = (value, values = []) => {
     if (typeof value === "string") values.push(value);
     else if (Array.isArray(value)) value.forEach(item => stringValues(item, values));
     else if (value && typeof value === "object") Object.values(value).forEach(item => stringValues(item, values));
     return values;
   };
-  const reviewPayloadFor = async path => [
-    await openCode(`${path}/inbox`),
-    await openCode(`${path}/message?type=user`),
-  ];
-  const reviewStringsFor = async path =>
-    stringValues(await reviewPayloadFor(path));
-  const assistantStringsFor = async path =>
-    stringValues(await openCode(`${path}/message?type=assistant`));
+  const startupNoticesFor = async path => (await messagesFor(path, "synthetic"))
+    .filter(message => message.description === "Starting TrueSpec review...");
+  const subagentNoticesFor = async path => (await messagesFor(path, "synthetic"))
+    .filter(message => message.metadata?.source === "subagent");
   const childrenFor = async sessionID =>
     (await openCode("/api/session")).data.filter(item => item.parentID === sessionID);
-  const getNotes = () => notesFor(chat);
-  const selectedViewer = await until("TrueSpec viewer URL published to the paired chat", async () => (await getNotes())[0]);
+  await until("TrueSpec startup notice in the paired chat", async () =>
+    (await startupNoticesFor(chat)).length === 1);
+  const selectedViewer = await until(
+    "TrueSpec viewer URL in the paired chat assistant response",
+    async () => (await reviewUrlsFor(chat))[0],
+  );
   assert.match(selectedViewer, /^https:\/\/device\.example\.ts\.net:18443\//);
   let selected = new URL(selectedViewer);
   let viewer = new URL(`${selected.pathname}${selected.search}`, initialService.endpoint).href;
   const tailnetMessage = `[Tailnet](${selectedViewer}) · [Local](${viewer})`;
-  const firstChild = await until("review-link child session", async () =>
-    (await childrenFor(session.id))[0]);
-  await until("agent-rendered tailnet review links", async () => {
-    const values = (await assistantStringsFor(`/api/session/${firstChild.id}`))
-      .filter(value => value.includes(selectedViewer));
-    return values.length > 0 && values.every(value => value === tailnetMessage);
-  });
-  const parentNotice = JSON.stringify(await openCode(`${chat}/message?type=synthetic`));
-  assert.match(parentNotice, new RegExp(firstChild.id));
-  assert.match(parentNotice, /"source":"subagent"/);
-  assert.match(parentNotice, /"state":"completed"/);
+  assert.ok((await assistantTextsFor(chat)).includes(tailnetMessage));
+  assert.deepEqual(await childrenFor(session.id), []);
+  assert.deepEqual(await subagentNoticesFor(chat), []);
+  const contextResponse = await openCode(`${chat}/context`);
+  const context = Array.isArray(contextResponse) ? contextResponse : contextResponse.data;
+  const startupIndex = context.findIndex(message =>
+    message.type === "synthetic" && message.description === "Starting TrueSpec review...");
+  const promptIndex = context.findIndex(message =>
+    message.type === "user" && stringValues(message).some(value => value.includes("<truespec_review_links>")));
+  assert.ok(startupIndex >= 0 && promptIndex > startupIndex,
+    "The startup notice must precede the parent link prompt");
   assert.ok(providerRequests > initialProviderRequests);
   const review = selected.searchParams.get("review");
   assert.ok(review);
   const competing = await invoke(`/api/session/${other.id}`);
   assert.ok(!competing.ok && /different chat/.test(competing.text), `Pairing a different chat: ${competing.text}`);
-  const childIDsBeforeReattach = new Set((await childrenFor(session.id)).map(child => child.id));
-  const reopened = await invoke(chat);
+  const parentLinkResponsesBeforeReattach = (await assistantTextsFor(chat))
+    .filter(value => value === tailnetMessage).length;
+  const reopened = await invoke(chat, "queue");
   assert.ok(reopened.ok, reopened.text);
-  const secondChild = await until("reattached review-link child", async () => {
-    const children = await childrenFor(session.id);
-    return children.find(child => !childIDsBeforeReattach.has(child.id));
-  });
-  await until("reattached agent-rendered review links", async () => {
-    const values = (await assistantStringsFor(`/api/session/${secondChild.id}`))
-      .filter(value => value.includes(selectedViewer));
-    return values.length > 0 && values.every(value => value === tailnetMessage);
-  });
-  assert.deepEqual(await getNotes(), [selectedViewer, viewer]);
+  await until("reattached parent review links", async () =>
+    (await assistantTextsFor(chat)).filter(value => value === tailnetMessage).length
+      === parentLinkResponsesBeforeReattach + 1);
+  assert.equal((await startupNoticesFor(chat)).length, 2);
+  assert.deepEqual(await childrenFor(session.id), []);
+  assert.deepEqual(await subagentNoticesFor(chat), []);
+  assert.deepEqual(await reviewUrlsFor(chat), [selectedViewer, viewer]);
 
   const route = `/api/reviews/${review}`;
   const board = () => api(viewer, route);
@@ -387,13 +392,19 @@ fi
   const markdownChat = `/api/session/${markdownSession.id}`;
   const markdownOpened = await invoke(markdownChat);
   assert.ok(markdownOpened.ok, `${markdownOpened.text}\n${log}`);
+  await until("Markdown TrueSpec startup notice", async () =>
+    (await startupNoticesFor(markdownChat)).length === 1);
   const selectedMarkdownViewer = await until(
-    "Markdown TrueSpec viewer URL",
-    async () => (await notesFor(markdownChat))[0],
+    "Markdown TrueSpec viewer URL in the parent assistant response",
+    async () => (await reviewUrlsFor(markdownChat))[0],
   );
   assert.match(selectedMarkdownViewer, /^https:\/\/device\.example\.ts\.net:18443\//);
   selected = new URL(selectedMarkdownViewer);
   const markdownViewer = new URL(`${selected.pathname}${selected.search}`, initialService.endpoint).href;
+  const markdownLinkMessage = `[Tailnet](${selectedMarkdownViewer}) · [Local](${markdownViewer})`;
+  assert.ok((await assistantTextsFor(markdownChat)).includes(markdownLinkMessage));
+  assert.deepEqual(await childrenFor(markdownSession.id), []);
+  assert.deepEqual(await subagentNoticesFor(markdownChat), []);
   assert.notEqual(new URL(markdownViewer).pathname, new URL(viewer).pathname);
   assert.equal((await board()).review.ended, false);
   const markdownDocuments = await api(markdownViewer, "/api/documents");
@@ -432,9 +443,6 @@ fi
         text: stdout.trim() || stderr.trim(),
       }));
   });
-  const childIDsBeforeLocalRestart = new Set(
-    (await childrenFor(session.id)).map(child => child.id),
-  );
   const beforeRestart = JSON.parse((await lifecycle(["status", "--json"])).text);
   assert.equal(beforeRestart.tailnet.enabled, true);
   assert.equal((await lifecycle(["down", "--json"])).ok, true);
@@ -453,15 +461,11 @@ fi
   const previousViewer = new URL(viewer);
   viewer = new URL(`${previousViewer.pathname}${previousViewer.search}`, afterRestart.endpoint).href;
   const localMessage = `[Local](${viewer})`;
-  const localChild = await until("local review-link child", async () => {
-    const children = await childrenFor(session.id);
-    return children.find(child => !childIDsBeforeLocalRestart.has(child.id));
-  });
-  await until("agent-rendered local review link", async () => {
-    const values = (await assistantStringsFor(`/api/session/${localChild.id}`))
-      .filter(value => value.includes(viewer));
-    return values.length > 0 && values.every(value => value === localMessage);
-  });
+  await until("agent-rendered local review link in the parent", async () =>
+    (await assistantTextsFor(chat)).includes(localMessage));
+  assert.equal((await startupNoticesFor(chat)).length, 3);
+  assert.deepEqual(await childrenFor(session.id), []);
+  assert.deepEqual(await subagentNoticesFor(chat), []);
   assert.ok(providerRequests > providerRequestsBeforeLocalReview);
 
   const secondBatch = await round("Use revision two.", "Revision two.", true);
