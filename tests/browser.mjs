@@ -290,6 +290,20 @@ async function exercise(mode, width) {
       ` : `
         await page.wait("#documents-toggle[aria-expanded='false']");
         await page.wait("#review-toggle[aria-expanded='false']");
+        const edgeTogglePlacement = await page.eval(() => {
+          const headerBottom = document.querySelector(".app-header").getBoundingClientRect().bottom;
+          return {
+            documentsOffset: document.querySelector("#documents-toggle").getBoundingClientRect().top
+              - headerBottom,
+            reviewOffset: document.querySelector("#review-toggle").getBoundingClientRect().top
+              - headerBottom,
+          };
+        });
+        check(Math.abs(edgeTogglePlacement.documentsOffset - edgeTogglePlacement.reviewOffset) <= 0.5
+          && edgeTogglePlacement.documentsOffset >= 16
+          && edgeTogglePlacement.documentsOffset <= 17,
+          "Mobile edge toggles share the lowered 1.1rem offset: "
+            + JSON.stringify(edgeTogglePlacement));
         await page.click("#documents-toggle");
         await page.wait("#sidebar-backdrop:not([hidden])");
         check(await page.eval(() => parseFloat(getComputedStyle(document.querySelector("#review")).transitionDuration) > 0.01),
