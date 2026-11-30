@@ -15,7 +15,7 @@
 
 - [x] 3.1 Run formatting, Clippy, all Rust tests, installer and release tests, strict OpenSpec validation, release-plan checks, a host release build, and `git diff --check`; preserve and resolve any failure before delivery.
 - [x] 3.2 Review the complete base-to-head diff with Hardlook, audit owned workflow permissions and public data, confirm no tag or GitHub Release was created, and rerun every invalidated check after accepted fixes.
-- [ ] 3.3 Push the exact verified head, open the implementation pull request with release decisions and limitations, and merge only after `Quality`, `Browser and OpenCode`, `Release / Plan`, and every review conversation pass.
+- [x] 3.3 Push the exact verified head, open the implementation pull request with release decisions and limitations, and merge only after `Quality`, `Browser and OpenCode`, `Release / Plan`, and every review conversation pass.
 
 ## Workflow follow-up
 
