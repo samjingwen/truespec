@@ -47,6 +47,9 @@ enum Command {
         /// Replace differing generated integration files.
         #[arg(long)]
         force: bool,
+        /// Create or update a repository source override.
+        #[arg(long)]
+        repo: bool,
         /// Permanently discard local review state and create a new workspace identity.
         #[arg(long)]
         reset_state: bool,
@@ -155,20 +158,54 @@ fn main() -> Result<()> {
             integration,
             all,
             force,
+            repo,
             reset_state,
         } => {
             let root = project::ProjectConfig::repository_root()?;
-            let config = project::ProjectConfig::initialize(
-                &root,
-                source.as_deref(),
-                source_path.as_deref(),
-            )?;
-            let integrations = initialize::select_integrations(&integration, all)?;
+            let paths = service::ServicePaths::resolve()?;
+            let global_path = paths.user_config();
+            let mut global = project::GlobalConfig::load(&global_path)?;
+            let source_requested = source.is_some() || source_path.is_some();
+            let repository_override = project::ProjectConfig::path(&root).is_file();
+            let config = if repo {
+                if source_requested {
+                    project::ProjectConfig::initialize(
+                        &root,
+                        source.as_deref(),
+                        source_path.as_deref(),
+                    )?
+                } else {
+                    project::ProjectConfig::resolve(&root, &global)?
+                }
+            } else {
+                if source_requested {
+                    let resolved =
+                        global.resolve_source(&root, source.as_deref(), source_path.as_deref())?;
+                    global.set_resolved_source(&resolved);
+                }
+                project::ProjectConfig::resolve(&root, &global)?
+            };
+            let integrations =
+                initialize::select_integrations(&integration, all, global.integrations())?;
+            if all || !integration.is_empty() || global.integrations().is_empty() {
+                global.set_integrations(integrations.iter().map(|integration| integration.id()));
+            }
             let context = integration::InstallContext {
                 binary: std::env::current_exe()?.canonicalize()?,
                 config_dir: integration::config_dir()?,
             };
-            let plan = initialize::InitPlan::build(&root, &config, &integrations, &context, force)?;
+            let plan = initialize::InitPlan::build(
+                &root,
+                initialize::InitConfiguration {
+                    effective: &config,
+                    write_repository: repo,
+                    global: &global,
+                    global_path: &global_path,
+                },
+                &integrations,
+                &context,
+                force,
+            )?;
             let mut client = service::ServiceClient::open()?;
             client.up()?;
             let changed = plan.apply()?;
@@ -206,6 +243,11 @@ fn main() -> Result<()> {
                 config.adapter().label(),
                 config.source_path().display()
             );
+            if source_requested && !repo && repository_override {
+                println!(
+                    "Repository source override remains active; global source defaults were updated."
+                );
+            }
             for path in changed {
                 println!("Installed {}", path.display());
             }
@@ -313,7 +355,9 @@ fn print_service_status(status: &service::Status, json: bool) -> Result<()> {
 fn connector(root: Option<&std::path::Path>, command: ConnectorCommand) -> Result<()> {
     let root = configured_root(root)?;
     if matches!(&command, ConnectorCommand::Attach { .. }) {
-        let config = project::ProjectConfig::load(&root)?;
+        let paths = service::ServicePaths::resolve()?;
+        let global = project::GlobalConfig::load(&paths.user_config())?;
+        let config = project::ProjectConfig::resolve(&root, &global)?;
         config.adapter().open(&root, config.source_path())?;
     }
     let mut client = service::ServiceClient::open()?;

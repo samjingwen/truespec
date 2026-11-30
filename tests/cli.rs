@@ -618,6 +618,9 @@ fn public_help_exposes_only_initialization_and_service_lifecycle() {
     let up = String::from_utf8(up.stdout).unwrap();
     assert!(up.contains("--tailnet"));
     assert!(up.contains("--tailnet-port"));
+    let init = Command::new(CLI).args(["init", "--help"]).output().unwrap();
+    assert!(init.status.success());
+    assert!(String::from_utf8(init.stdout).unwrap().contains("--repo"));
     assert!(
         !Command::new(CLI)
             .args(["up", "--tailnet-port", "9443"])
@@ -677,17 +680,25 @@ fn init_detects_sources_requires_the_root_and_preserves_state() {
         "{}",
         String::from_utf8_lossy(&first.stderr)
     );
-    let config = fs::read_to_string(root.join("truespec/config/project.json")).unwrap();
-    assert!(config.contains(r#""adapter": "openspec""#));
-    assert!(config.contains(r#""path": "openspec""#));
+    assert!(!root.join("truespec/config/project.json").exists());
+    let global = fs::read_to_string(config_home.join("truespec/config.json")).unwrap();
+    assert!(global.contains(r#""integrations": ["#));
+    assert_eq!(global.matches("\"opencode\"").count(), 1);
+    assert!(!global.contains("\"source\""));
+    let exclude = fs::read_to_string(root.join(".git/info/exclude")).unwrap();
+    assert!(exclude.contains("/truespec/.state/"));
+    assert_eq!(exclude.matches("/truespec/.state/").count(), 1);
     assert_eq!(
         fs::read_to_string(root.join("truespec/.state/keep")).unwrap(),
         "preserve"
     );
-    assert!(
-        run(root, &["init", "--integration", "opencode"])
-            .status
-            .success()
+    assert!(run(root, &["init"]).status.success());
+    assert_eq!(
+        fs::read_to_string(root.join(".git/info/exclude"))
+            .unwrap()
+            .matches("/truespec/.state/")
+            .count(),
+        1
     );
 
     fs::create_dir(root.join("nested")).unwrap();
@@ -715,10 +726,155 @@ fn init_detects_sources_requires_the_root_and_preserves_state() {
         "{}",
         String::from_utf8_lossy(&explicit.stderr)
     );
+    assert!(!markdown_root.join("truespec/config/project.json").exists());
+    let global = fs::read_to_string(config_home.join("truespec/config.json")).unwrap();
+    assert!(global.contains(r#""adapter": "markdown""#));
+    assert!(global.contains(r#""path": "documentation""#));
+
+    let repository_override = run(
+        markdown_root,
+        &[
+            "init",
+            "--repo",
+            "--source",
+            "markdown",
+            "--source-path",
+            "documentation",
+        ],
+    );
+    assert!(
+        repository_override.status.success(),
+        "{}",
+        String::from_utf8_lossy(&repository_override.stderr)
+    );
     let config = fs::read_to_string(markdown_root.join("truespec/config/project.json")).unwrap();
     assert!(config.contains(r#""adapter": "markdown""#));
     assert!(config.contains(r#""path": "documentation""#));
     assert!(run(root, &["down", "--json"]).status.success());
+}
+
+#[test]
+fn init_excludes_state_for_a_linked_worktree() {
+    let fixture = tempfile::tempdir().unwrap();
+    let fixture_root = fixture.path().canonicalize().unwrap();
+    let common = fixture_root.join("common/.git");
+    let root = fixture_root.join("linked");
+    let gitdir = common.join("worktrees/linked");
+    fs::create_dir_all(&gitdir).unwrap();
+    fs::create_dir_all(&root).unwrap();
+    write(&root, "guide.md", "# Guide\n");
+    fs::write(root.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+    fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+
+    let config = fixture_root.join("config");
+    let state = fixture_root.join("state");
+    let data = fixture_root.join("data");
+    let home = fixture_root.join("home");
+    let initialized = Command::new(CLI)
+        .current_dir(&root)
+        .args(["init", "--integration", "opencode"])
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &config)
+        .env("XDG_STATE_HOME", &state)
+        .env("XDG_DATA_HOME", &data)
+        .env("TRUESPEC_SERVICE_PORT", "0")
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(
+        initialized.status.success(),
+        "{}",
+        String::from_utf8_lossy(&initialized.stderr)
+    );
+    let exclude = fs::read_to_string(common.join("info/exclude")).unwrap();
+    assert_eq!(exclude.matches("/truespec/.state/").count(), 1);
+    assert!(!root.join("truespec/config/project.json").exists());
+
+    assert!(
+        Command::new(CLI)
+            .args(["down", "--json"])
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_STATE_HOME", &state)
+            .env("XDG_DATA_HOME", &data)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn init_keeps_real_git_status_clean() {
+    let fixture = tempfile::tempdir().unwrap();
+    let fixture_root = fixture.path().canonicalize().unwrap();
+    let root = fixture_root.join("repository");
+    fs::create_dir(&root).unwrap();
+    assert!(
+        Command::new("git")
+            .current_dir(&root)
+            .args(["init", "--quiet"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    write(&root, "guide.md", "# Guide\n");
+    assert!(
+        Command::new("git")
+            .current_dir(&root)
+            .args(["add", "guide.md"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let before = Command::new("git")
+        .current_dir(&root)
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap()
+        .stdout;
+
+    let config = fixture_root.join("config");
+    let state = fixture_root.join("state");
+    let data = fixture_root.join("data");
+    let home = fixture_root.join("home");
+    let initialized = Command::new(CLI)
+        .current_dir(&root)
+        .args(["init", "--integration", "opencode"])
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", &config)
+        .env("XDG_STATE_HOME", &state)
+        .env("XDG_DATA_HOME", &data)
+        .env("TRUESPEC_SERVICE_PORT", "0")
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(
+        initialized.status.success(),
+        "{}",
+        String::from_utf8_lossy(&initialized.stderr)
+    );
+    let after = Command::new("git")
+        .current_dir(&root)
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap()
+        .stdout;
+    assert_eq!(after, before);
+    assert!(!root.join("truespec/config/project.json").exists());
+
+    assert!(
+        Command::new(CLI)
+            .args(["down", "--json"])
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_STATE_HOME", &state)
+            .env("XDG_DATA_HOME", &data)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
 }
 
 #[test]
@@ -1198,7 +1354,25 @@ fn a_versioned_connector_owns_its_batches_across_review_rounds() {
     );
     let nested = root.join("nested-checkout");
     fs::create_dir_all(nested.join(".git")).unwrap();
-    attach(&nested, "test-chat", false);
+    let uninitialized = configured_command(
+        &nested,
+        &[
+            "connector",
+            "--protocol",
+            "3",
+            "attach",
+            "--kind",
+            "test-harness",
+            "--destination",
+            "test-chat",
+            "--label",
+            "Test Harness",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert!(!uninitialized.status.success());
+    assert!(String::from_utf8_lossy(&uninitialized.stderr).contains("truespec init"));
 
     let connection = string(&binding["connection_id"]);
     let connector_poll = |seconds| {
