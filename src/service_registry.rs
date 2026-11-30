@@ -10,10 +10,9 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior::Immediate, params};
-use sha2::{Digest, Sha256};
 
 use crate::{
-    project::ProjectConfig,
+    project::{GlobalConfig, ProjectConfig},
     review::Store,
     service::{OwnerLock, ServicePaths},
     source::DocumentSource,
@@ -61,6 +60,17 @@ impl std::fmt::Display for DuplicateWorkspaceIdentity {
 
 impl std::error::Error for DuplicateWorkspaceIdentity {}
 
+#[derive(Debug)]
+pub struct UninitializedWorkspace;
+
+impl std::fmt::Display for UninitializedWorkspace {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Repository is not initialized. Run `truespec init` from its root.")
+    }
+}
+
+impl std::error::Error for UninitializedWorkspace {}
+
 pub struct ProjectContext {
     pub id: String,
     pub root: PathBuf,
@@ -71,9 +81,15 @@ pub struct ProjectContext {
 }
 
 impl ProjectContext {
-    fn open(root: &Path, expected_id: Option<&str>, create: bool) -> Result<Self> {
+    fn open(
+        root: &Path,
+        global_config_path: &Path,
+        expected_id: Option<&str>,
+        create: bool,
+    ) -> Result<Self> {
         let root = canonical_repository(root)?;
-        let config = ProjectConfig::load(&root)?;
+        let global = GlobalConfig::load(global_config_path)?;
+        let config = ProjectConfig::resolve(&root, &global)?;
         let source = config.adapter().open(&root, config.source_path())?;
         let store = Store::open(&root, create)?;
         let id = store.workspace_id()?;
@@ -86,7 +102,7 @@ impl ProjectContext {
         Ok(Self {
             id,
             root,
-            config_fingerprint: config_fingerprint(&config)?,
+            config_fingerprint: config.fingerprint()?,
             store,
             source: source.into(),
             source_name: config.adapter().label(),
@@ -101,6 +117,7 @@ pub struct ProjectRegistry {
     connection: Arc<Mutex<Connection>>,
     stores: Arc<Mutex<HashMap<String, Store>>>,
     contexts: Arc<RwLock<HashMap<String, Arc<ProjectContext>>>>,
+    global_config_path: PathBuf,
 }
 
 impl ProjectRegistry {
@@ -132,10 +149,23 @@ impl ProjectRegistry {
             connection: Arc::new(Mutex::new(connection)),
             stores: Arc::new(Mutex::new(HashMap::new())),
             contexts: Arc::new(RwLock::new(HashMap::new())),
+            global_config_path: paths.user_config(),
         })
     }
 
     pub fn register(&self, root: &Path) -> Result<Arc<ProjectContext>> {
+        self.register_with(root, true)
+    }
+
+    pub fn attach(&self, root: &Path) -> Result<Arc<ProjectContext>> {
+        let root = canonical_repository(root)?;
+        if !root.join("truespec/.state/review.sqlite3").is_file() {
+            return Err(UninitializedWorkspace.into());
+        }
+        self.register_with(&root, false)
+    }
+
+    fn register_with(&self, root: &Path, create: bool) -> Result<Arc<ProjectContext>> {
         let generation = self.routing_generation.load(Ordering::Acquire);
         let _routing = self.routing()?;
         self.ensure_routing_generation(generation)?;
@@ -151,8 +181,9 @@ impl ProjectRegistry {
             .optional()?;
         let mut context = ProjectContext::open(
             &root,
+            &self.global_config_path,
             registered_root_id.as_deref(),
-            registered_root_id.is_none(),
+            create && registered_root_id.is_none(),
         )?;
         let root_text = path_text(&context.root)?;
         let now = crate::review::now();
@@ -289,7 +320,7 @@ impl ProjectRegistry {
             .map_err(|_| anyhow::anyhow!("Project context cache is unavailable"))?
             .get(id)
             .cloned()
-            && current_fingerprint(&cached.root).as_deref()
+            && current_fingerprint(&cached.root, &self.global_config_path).as_deref()
                 == Some(cached.config_fingerprint.as_str())
             && cached.store.workspace_id().ok().as_deref() == Some(id)
             && self.mapping_matches(id, &cached.root)?
@@ -305,7 +336,12 @@ impl ProjectRegistry {
             )
             .optional()?
             .ok_or(ProjectProblem::Missing)?;
-        let mut loaded = match ProjectContext::open(Path::new(&record.0), Some(id), false) {
+        let mut loaded = match ProjectContext::open(
+            Path::new(&record.0),
+            &self.global_config_path,
+            Some(id),
+            false,
+        ) {
             Ok(context) => context,
             Err(error) => {
                 self.mark_unavailable(id)?;
@@ -488,13 +524,10 @@ fn canonical_repository(root: &Path) -> Result<PathBuf> {
     Ok(root)
 }
 
-fn config_fingerprint(config: &ProjectConfig) -> Result<String> {
-    Ok(format!("{:x}", Sha256::digest(config.contents()?)))
-}
-
-fn current_fingerprint(root: &Path) -> Option<String> {
-    ProjectConfig::load(root)
-        .and_then(|config| config_fingerprint(&config))
+fn current_fingerprint(root: &Path, global_config_path: &Path) -> Option<String> {
+    GlobalConfig::load(global_config_path)
+        .and_then(|global| ProjectConfig::resolve(root, &global))
+        .and_then(|config| config.fingerprint())
         .ok()
 }
 
@@ -537,6 +570,25 @@ mod tests {
         )
         .unwrap();
         root
+    }
+
+    fn configless_project(parent: &Path, name: &str) -> PathBuf {
+        let root = parent.join(name);
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/guide.md"), "# Guide\n").unwrap();
+        root
+    }
+
+    fn global_source(paths: &ServicePaths, adapter: &str, path: &str) {
+        fs::create_dir_all(&paths.config_dir).unwrap();
+        fs::write(
+            paths.user_config(),
+            format!(
+                "{{\n  \"version\": 1,\n  \"source\": {{\n    \"adapter\": \"{adapter}\",\n    \"path\": \"{path}\"\n  }},\n  \"integrations\": []\n}}\n"
+            ),
+        )
+        .unwrap();
     }
 
     #[test]
@@ -590,6 +642,56 @@ mod tests {
         assert_eq!(restored.id, workspace);
         assert_eq!(restored.store.current_session().unwrap().id, review);
         assert!(!rebuilt.contains_review_state().unwrap());
+    }
+
+    #[test]
+    fn global_defaults_register_configless_projects_and_invalidate_cached_sources() {
+        let fixture = tempfile::tempdir().unwrap();
+        let paths = service_paths(fixture.path());
+        global_source(&paths, "markdown", "docs");
+        let registry = ProjectRegistry::open(&paths).unwrap();
+        let root = configless_project(fixture.path(), "project");
+        let first = registry.register(&root).unwrap();
+        let original = first.config_fingerprint.clone();
+        assert_eq!(first.source.list().unwrap()[0].path, "docs/guide.md");
+
+        fs::create_dir(root.join("openspec")).unwrap();
+        fs::write(root.join("openspec/spec.md"), "# OpenSpec\n").unwrap();
+        global_source(&paths, "openspec", "openspec");
+        let changed = registry.project(&first.id).unwrap();
+        assert_ne!(changed.config_fingerprint, original);
+        assert_eq!(changed.source.list().unwrap()[0].path, "openspec/spec.md");
+    }
+
+    #[test]
+    fn repository_override_ignores_global_source_changes() {
+        let fixture = tempfile::tempdir().unwrap();
+        let paths = service_paths(fixture.path());
+        global_source(&paths, "openspec", "openspec");
+        let registry = ProjectRegistry::open(&paths).unwrap();
+        let root = project(fixture.path(), "project");
+        fs::create_dir(root.join("openspec")).unwrap();
+        fs::write(root.join("openspec/spec.md"), "# OpenSpec\n").unwrap();
+        let first = registry.register(&root).unwrap();
+        let fingerprint = first.config_fingerprint.clone();
+        assert_eq!(first.source.list().unwrap()[0].path, "docs/guide.md");
+
+        global_source(&paths, "markdown", ".");
+        let unchanged = registry.project(&first.id).unwrap();
+        assert_eq!(unchanged.config_fingerprint, fingerprint);
+        assert_eq!(unchanged.source.list().unwrap()[0].path, "docs/guide.md");
+    }
+
+    #[test]
+    fn invalid_global_defaults_do_not_create_repository_state() {
+        let fixture = tempfile::tempdir().unwrap();
+        let paths = service_paths(fixture.path());
+        fs::create_dir_all(&paths.config_dir).unwrap();
+        fs::write(paths.user_config(), "{\"version\":2}\n").unwrap();
+        let registry = ProjectRegistry::open(&paths).unwrap();
+        let root = configless_project(fixture.path(), "project");
+        assert!(registry.register(&root).is_err());
+        assert!(!root.join("truespec/.state/review.sqlite3").exists());
     }
 
     #[test]

@@ -24,7 +24,7 @@ use crate::{
     tailnet::{PublishResult, ServePort, TailnetClient},
 };
 
-pub const SERVICE_PROTOCOL: u8 = 2;
+pub const SERVICE_PROTOCOL: u8 = 3;
 pub const DEFAULT_PORT: u16 = 47_371;
 const FILE_LIMIT: u64 = 64 * 1024;
 const LOG_LIMIT: u64 = 1024 * 1024;
@@ -130,6 +130,10 @@ impl ServicePaths {
 
     pub fn config(&self) -> PathBuf {
         self.config_dir.join("service.json")
+    }
+
+    pub fn user_config(&self) -> PathBuf {
+        self.config_dir.join("config.json")
     }
 
     pub fn registration(&self) -> PathBuf {

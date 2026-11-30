@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { access, chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -195,6 +195,10 @@ fi
     }, (error, stdout, stderr) => resolve({ ok: !error, text: stdout.trim() || stderr.trim() }));
   });
   assert.ok(initialized.ok, initialized.text);
+  assert.equal(await access(join(workspace, "truespec/config/project.json"))
+    .then(() => true, () => false), false);
+  const globalConfig = JSON.parse(await readFile(join(env.XDG_CONFIG_HOME, "truespec/config.json"), "utf8"));
+  assert.deepEqual(globalConfig.integrations, ["opencode"]);
   server = spawn(opencode, ["serve", "--service", "--hostname", "127.0.0.1", "--port", "0"],
     { env, cwd: workspace, stdio: ["ignore", "pipe", "pipe"] });
   server.stdout.on("data", chunk => { log = (log + chunk).slice(-16_000); });

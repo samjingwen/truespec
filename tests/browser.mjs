@@ -115,6 +115,7 @@ async function start(root, mode, env = testEnv(root)) {
   }, null, 2) + "\n");
   let output;
   try {
+    call(cli, ["init", "--integration", "opencode"], { cwd: root, env });
     output = call(cli, ["up", "--json"], { cwd: root, env });
   } catch (error) {
     const log = await readFile(join(env.XDG_STATE_HOME, "truespec/service.log"), "utf8")

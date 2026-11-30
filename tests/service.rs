@@ -855,7 +855,8 @@ fn init_starts_the_service_only_after_preflight_and_registers_the_workspace() {
         .output()
         .unwrap();
     assert!(initialized.status.success(), "{}", text(&initialized));
-    assert!(repository.join("truespec/config/project.json").is_file());
+    assert!(!repository.join("truespec/config/project.json").exists());
+    assert!(fixture.base.join("config/truespec/config.json").is_file());
     assert!(repository.join("truespec/.state/review.sqlite3").is_file());
     let status = fixture.json(&["status", "--json"]);
     assert_eq!(status["state"], "running");
@@ -883,6 +884,7 @@ fn init_starts_the_service_only_after_preflight_and_registers_the_workspace() {
     assert!(!failed.status.success());
     assert!(!repository.join("truespec/config/project.json").exists());
     assert!(!repository.join("truespec/.state/review.sqlite3").exists());
+    assert!(!blocked.base.join("config/truespec/config.json").exists());
     assert!(
         !blocked
             .base

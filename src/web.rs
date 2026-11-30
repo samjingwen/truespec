@@ -36,7 +36,9 @@ use crate::{
         PollRequest, Registration, RespondRequest, ServiceConfig, ServicePaths,
         WorkspaceRegistration, authorized,
     },
-    service_registry::{DuplicateWorkspaceIdentity, ProjectContext, ProjectRegistry},
+    service_registry::{
+        DuplicateWorkspaceIdentity, ProjectContext, ProjectRegistry, UninitializedWorkspace,
+    },
     source::{Document, DocumentSource, Snapshot},
 };
 
@@ -499,6 +501,9 @@ fn control_project_error(error: ApiError) -> ApiError {
     if let Some(duplicate) = error.0.downcast_ref::<DuplicateWorkspaceIdentity>() {
         return ApiError(conflict(duplicate.to_string()));
     }
+    if let Some(uninitialized) = error.0.downcast_ref::<UninitializedWorkspace>() {
+        return ApiError(invalid(uninitialized.to_string()));
+    }
     error
 }
 
@@ -510,7 +515,7 @@ async fn control_connector_attach(
     control_authorized(&headers, &app)?;
     control_protocol(request.protocol)?;
     let registry = app.registry.clone();
-    let project = run(move || registry.register(&request.root))
+    let project = run(move || registry.attach(&request.root))
         .await
         .map_err(control_project_error)?;
     let store = project.store.clone();

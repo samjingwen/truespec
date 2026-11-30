@@ -117,35 +117,51 @@ Tailscale is optional and is used only when private tailnet access is requested.
 Run initialization once from the Git repository root:
 
 ```sh
-truespec init
+truespec init --integration opencode
 ```
 
 TrueSpec detects `openspec/` when present and otherwise selects Markdown from the repository root.
-The interactive flow presents a multi-select for one or more coding integrations.
-Use source flags when you want to override automatic detection.
+The first interactive run can instead present a multi-select for one or more coding integrations.
+TrueSpec stores integration choices and optional source defaults in the user-global configuration, then reuses them in other repositories.
 OpenCode is currently the only built-in integration.
 
-For scripts and automated environments, select integrations explicitly:
+After global integration defaults exist, initialize another repository with:
 
 ```sh
-truespec init --integration opencode
-truespec init --all
+truespec init
 ```
 
-Choose a plain Markdown source explicitly:
+Ordinary initialization creates no repository configuration.
+It adds `truespec/.state/` to the repository's local Git exclude so review state remains repository-owned without appearing in Git status.
+
+Set a global plain Markdown source default explicitly:
 
 ```sh
 truespec init \
   --source markdown \
-  --source-path documentation \
-  --integration opencode
+  --source-path documentation
 ```
 
-`--source-path` is relative to the repository root.
+Global source paths are resolved relative to every repository that uses them.
+Repositories with conventional layouts can omit source defaults and continue using detection independently.
+
+Create or update a committed repository override only when collaborators must share a nonstandard source:
+
+```sh
+truespec init --repo \
+  --source markdown \
+  --source-path documentation
+```
+
+`--repo` writes `truespec/config/project.json`.
+That repository source takes precedence over global defaults.
+Running `truespec init --repo` without source flags materializes the currently effective source.
+`--source-path` is always relative to the repository root.
 It defaults to `openspec` for OpenSpec and `.` for Markdown.
 Repeat `--integration` to install several integrations when more become available.
+Use `--all` to install and store every supported integration globally.
 
-Initialization writes `truespec/config/project.json`, preserves `truespec/.state/`, and installs each selected integration for the current user.
+Initialization writes or confirms global defaults, preserves `truespec/.state/`, and installs each selected integration for the current user.
 It also starts or reuses the shared TrueSpec service and registers the repository's stable local workspace identity.
 OpenSpec is not a runtime dependency.
 TrueSpec discovers and reads its files directly.
@@ -379,9 +395,11 @@ truespec down [--json]
 ### Upgrade from the pre-initialization MVP
 
 Run `truespec init` once from each repository root after upgrading.
-Existing initialized repositories must refresh the OpenCode integration after this shared-service protocol change:
+This release advances the private shared-service protocol.
+Stop an older running service once before initialization starts the replacement:
 
 ```sh
+truespec down
 truespec init --integration opencode --force
 ```
 
@@ -394,21 +412,51 @@ truespec init --integration opencode --force --reset-state
 ```
 
 `--reset-state` removes only a validated repository-local `truespec/.state/` directory.
-It preserves source Markdown and `truespec/config/project.json`, then creates a fresh database and workspace ID.
+It preserves source Markdown, global defaults, and any repository source override, then creates a fresh database and workspace ID.
 The shared local service drains and restarts around deletion, briefly disconnecting other open local reviews without changing their repository state.
 For a supported current database, the first selected integration adopts outstanding connector-free batches without changing their snapshots or completed items.
 The former public viewer, setup, manual inbox, reply, and relink commands are no longer available.
 
 ## Storage and state
 
-Shared source configuration lives at:
+User-global defaults live at:
+
+```text
+$XDG_CONFIG_HOME/truespec/config.json
+```
+
+with fallback to:
+
+```text
+~/.config/truespec/config.json
+```
+
+The global file stores optional source defaults and user-local integration selections.
+It contains no service credential, repository root, review state, or connector identity.
+For example:
+
+```json
+{
+  "version": 1,
+  "source": {
+    "adapter": "markdown",
+    "path": "documentation"
+  },
+  "integrations": [
+    "opencode"
+  ]
+}
+```
+
+An optional shared repository source override lives at:
 
 ```text
 truespec/config/project.json
 ```
 
-Commit this file so contributors review the same document source.
-Integration selection remains user-local.
+Create and commit this file only when contributors must review the same nonstandard source.
+Repository source settings override global source defaults.
+Integration selection always remains user-local.
 
 Review state lives at:
 
@@ -428,12 +476,14 @@ User-scoped service files use the platform's XDG directories, with home-director
 
 ```text
 $XDG_CONFIG_HOME/truespec/service.json
+$XDG_CONFIG_HOME/truespec/config.json
 $XDG_STATE_HOME/truespec/service.json
 $XDG_STATE_HOME/truespec/service.log
 $XDG_DATA_HOME/truespec/registry.sqlite3
 ```
 
-The private configuration contains the local control credential, preferred local port, and optional exact tailnet origin, HTTPS port, and loopback proxy target.
+The private service configuration contains the local control credential, preferred local port, and optional exact tailnet origin, HTTPS port, and loopback proxy target.
+The separate global user configuration contains only source and integration defaults.
 The runtime registration contains process and service discovery identity.
 The global registry contains only workspace ID, canonical root, configuration fingerprint, and availability metadata.
 Documents, comments, anchors, reviews, batches, receipts, replies, and source snapshots remain in each repository's `truespec/.state/review.sqlite3`.
@@ -448,6 +498,8 @@ Deleting the recoverable global registry does not delete review history; reiniti
 - Private `/__control/*` routes remain loopback-only and are never exposed through Serve.
 - Private lifecycle, registration, and connector control routes require a random owner-only bearer credential.
 - Service configuration, runtime registration, routing metadata, and bounded logs use owner-only directories and files.
+- Global user configuration rejects symlinks, unsupported versions, unknown fields, and oversized content.
+- Default initialization updates only global configuration and local Git metadata; repository configuration is explicit through `--repo`.
 - Mutating HTTP requests require the expected same-origin browser origin.
 - Browser routes use opaque workspace and review identities and never accept a filesystem path as routing authority.
 - Document routes expose only discovered Markdown documents.
@@ -466,7 +518,7 @@ TrueSpec is one Rust binary with ordinary internal boundaries:
 | Area | Responsibility |
 | --- | --- |
 | `source` | Source-adapter registry, document-source interface, OpenSpec grouping, and Markdown-folder traversal. |
-| `project` | Versioned project configuration, source validation, and repository-root checks. |
+| `project` | Versioned global defaults, optional repository overrides, effective source resolution, validation, and repository-root checks. |
 | `initialize` | Multi-integration selection, complete preflight, and atomic generated-file installation. |
 | `integration` | Coding-harness adapter registry and generated plugin and skill artifacts. |
 | `markdown` | Safe GFM rendering, heading fragments, rendered-text projection, and source offset maps. |
