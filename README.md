@@ -79,13 +79,110 @@ The shared review core does not require OpenSpec or OpenCode.
 
 ## Installation
 
-### Requirements
+### Install a prebuilt binary
 
-- A current stable Rust toolchain.
-- A C compiler for the bundled SQLite build.
-- A Git repository root for project initialization; TrueSpec does not invoke the Git executable.
-- macOS or Linux for the currently verified delivery paths.
+The release installer supports:
 
+- Apple Silicon macOS
+- Intel macOS
+- ARM64 GNU/Linux
+- x64 GNU/Linux
+
+It requires `curl`, `tar`, and one of `sha256sum`, `shasum`, or OpenSSL.
+It verifies the selected release archive before replacing the executable.
+
+```sh
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -LsSf \
+  https://github.com/samjingwen/truespec/releases/latest/download/install.sh |
+  sh
+```
+
+The installer writes `truespec` to `~/.local/bin`.
+If that directory is not already on `PATH`, add it in your shell configuration:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Rerun the same installer command to upgrade after a new stable release.
+To install a specific release, download that release's script and select the matching tag:
+
+```sh
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -LsSf \
+  https://github.com/samjingwen/truespec/releases/download/v0.1.0/install.sh |
+  TRUESPEC_VERSION=v0.1.0 sh
+```
+
+Verify the installed version:
+
+```sh
+truespec --version
+```
+
+The installed binary does not require Rust, a C compiler, Node.js, OpenSpec, Lavish, OpenCode, or a separate frontend build.
+Tailscale is optional and is used only when private tailnet access is requested.
+
+The first release does not provide Windows, Alpine Linux, or other musl-based Linux binaries.
+The Linux archives require glibc 2.35 or newer.
+
+### Verify a release artifact
+
+Every native archive has a SHA-256 sidecar and a GitHub artifact attestation.
+Choose one target:
+
+| Platform | Target |
+| --- | --- |
+| Apple Silicon macOS | `aarch64-apple-darwin` |
+| Intel macOS | `x86_64-apple-darwin` |
+| ARM64 GNU/Linux | `aarch64-unknown-linux-gnu` |
+| x64 GNU/Linux | `x86_64-unknown-linux-gnu` |
+
+Download an archive and checksum:
+
+```sh
+version=v0.1.0
+target=aarch64-apple-darwin
+base="https://github.com/samjingwen/truespec/releases/download/$version"
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLO \
+  "$base/truespec-$target.tar.gz"
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLO \
+  "$base/truespec-$target.tar.gz.sha256"
+```
+
+Verify on Linux:
+
+```sh
+sha256sum -c "truespec-$target.tar.gz.sha256"
+```
+
+Verify on macOS:
+
+```sh
+expected="$(awk '{ print $1 }' "truespec-$target.tar.gz.sha256")"
+actual="$(shasum -a 256 "truespec-$target.tar.gz" | awk '{ print $1 }')"
+test "$actual" = "$expected"
+```
+
+Verify GitHub provenance with GitHub CLI:
+
+```sh
+gh attestation verify "truespec-$target.tar.gz" \
+  --repo samjingwen/truespec
+```
+
+Download and verify the installer itself before running it:
+
+```sh
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -LsSf \
+  https://github.com/samjingwen/truespec/releases/latest/download/install.sh \
+  -o install.sh
+gh attestation verify install.sh --repo samjingwen/truespec
+sh install.sh
+```
+
+### Build from source
+
+Source installation requires a current stable Rust toolchain and a C compiler for bundled SQLite.
 Install directly from the public repository:
 
 ```sh
@@ -94,7 +191,7 @@ cargo install \
   --locked
 ```
 
-Upgrade an existing installation:
+Upgrade a source installation:
 
 ```sh
 cargo install \
@@ -103,14 +200,8 @@ cargo install \
   --force
 ```
 
-Verify:
-
-```sh
-truespec --version
-```
-
-The installed binary does not require Node.js, OpenSpec, Lavish, or a separate frontend build.
-Tailscale is optional and is used only when private tailnet access is requested.
+Project initialization requires a Git repository root.
+TrueSpec reads Git metadata but does not invoke the Git executable.
 
 ## Initialize a repository
 
@@ -593,11 +684,13 @@ Push the feature branch, open a GitHub pull request, and merge only after every 
 
 - `Quality` runs formatting, Clippy, Rust tests, and strict OpenSpec validation.
 - `Browser and OpenCode` builds the binary and runs both Node integration suites.
+- `Release / Plan` validates the owned target matrix, installer, workflow permissions, action pins, and manifest logic without creating a tag, release, or release asset.
 
 After the GitHub merge, fast-forward the clean primary `master` checkout, verify that it equals `origin/master` and contains the merge, then return the coding-harness session with a verified native workspace transition when one is available.
 Release and deployment operations require separate explicit authorization.
 
-CI uses Rust 1.95.0 and Node.js 26.13.1 with OpenSpec 2.1.0, OpenCode 2.4.2, `chrome-devtools-axi` 0.1.46, and `chrome-devtools-mcp` 1.14.0.
+CI and release builds use Rust 1.95.0.
+CI uses Node.js 26.13.1 with OpenSpec 2.1.0, OpenCode 2.4.2, `chrome-devtools-axi` 0.1.46, and `chrome-devtools-mcp` 1.14.0.
 These are development tools and remain outside the TrueSpec runtime.
 
 TrueSpec itself is developed with OpenSpec.

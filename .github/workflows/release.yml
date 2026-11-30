@@ -1,0 +1,169 @@
+name: Release
+
+on:
+  pull_request:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.release.outputs.matrix }}
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 26.13.1
+
+      - id: release
+        name: Validate release plan
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: node scripts/release-plan.mjs "$RELEASE_TAG"
+
+      - name: Verify tagged commit is on master
+        if: github.event_name == 'push'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          release_commit="$(git rev-parse "$RELEASE_TAG^{commit}")"
+          if ! git merge-base --is-ancestor "$release_commit" origin/master; then
+            echo "Release tag $RELEASE_TAG is not on origin/master." >&2
+            exit 1
+          fi
+
+      - name: Run release tests
+        run: node tests/release.mjs
+
+      - name: Run installer tests
+        run: node tests/installer.mjs
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: plan
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.95.0 \
+            --profile minimal \
+            --target "${{ matrix.target }}" \
+            --no-self-update
+          rustup default 1.95.0
+
+      - name: Build release binary
+        run: cargo build --locked --profile dist --target "${{ matrix.target }}"
+
+      - name: Package release archive
+        run: scripts/package-release.sh "${{ needs.plan.outputs.version }}" "${{ matrix.target }}"
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            target/distrib/truespec-${{ matrix.target }}.tar.gz
+            target/distrib/truespec-${{ matrix.target }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish
+    needs:
+      - plan
+      - build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 26.13.1
+
+      - name: Download release archives
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: release-*
+          path: target/distrib
+          merge-multiple: true
+
+      - name: Prepare release metadata
+        run: |
+          cp install.sh target/distrib/install.sh
+          chmod 755 target/distrib/install.sh
+          release_commit="$(git rev-parse HEAD)"
+          node scripts/release-manifest.mjs \
+            --dir target/distrib \
+            --tag "$RELEASE_TAG" \
+            --commit "$release_commit"
+
+      - name: Attest release artifacts
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            target/distrib/*.tar.gz
+            target/distrib/*.tar.gz.sha256
+            target/distrib/install.sh
+            target/distrib/dist-manifest.json
+            target/distrib/sha256.sum
+
+      - name: Publish immutable GitHub Release
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; refusing to replace it." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --draft \
+            --title "TrueSpec $RELEASE_VERSION" \
+            --notes-file target/distrib/release-notes.md \
+            target/distrib/*.tar.gz \
+            target/distrib/*.tar.gz.sha256 \
+            target/distrib/install.sh \
+            target/distrib/dist-manifest.json \
+            target/distrib/sha256.sum
+          gh release edit "$RELEASE_TAG" --draft=false --latest

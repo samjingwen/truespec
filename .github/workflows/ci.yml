@@ -46,6 +46,12 @@ jobs:
       - name: Run Rust tests
         run: cargo test --locked
 
+      - name: Run installer tests
+        run: node tests/installer.mjs
+
+      - name: Run release tests
+        run: node tests/release.mjs
+
       - name: Validate OpenSpec
         run: openspec validate --all --strict
 
