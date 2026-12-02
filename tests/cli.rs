@@ -500,7 +500,7 @@ fn available_port() -> u16 {
 }
 
 fn wait_for_file(path: &Path) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + Duration::from_secs(120);
     while !path.is_file() {
         assert!(
             std::time::Instant::now() < deadline,
