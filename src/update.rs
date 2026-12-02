@@ -127,9 +127,11 @@ pub const HANDOFF_PROTOCOL: u8 = 1;
 
 pub fn run() -> Result<()> {
     ensure_update_build_is_allowed()?;
+    let invoked_executable =
+        std::env::current_exe().context("Cannot locate the TrueSpec executable")?;
     let paths = ServicePaths::resolve()?;
     let update_lock = UpdateLock::acquire(&paths)?;
-    let installed = InstalledExecutable::current()?;
+    let installed = InstalledExecutable::from_path(&invoked_executable)?;
     let installed_version = executable_version(installed.path())?;
     if installed_version.to_string() != env!("CARGO_PKG_VERSION") {
         drop(update_lock);
@@ -770,10 +772,6 @@ impl Drop for StagedExecutable {
 }
 
 impl InstalledExecutable {
-    pub fn current() -> Result<Self> {
-        Self::from_path(&std::env::current_exe().context("Cannot locate the TrueSpec executable")?)
-    }
-
     pub fn from_path(path: &Path) -> Result<Self> {
         let metadata = path
             .symlink_metadata()
