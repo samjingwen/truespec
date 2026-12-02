@@ -1,0 +1,30 @@
+[
+  {
+    "os": "macos",
+    "architecture": "aarch64",
+    "target": "aarch64-apple-darwin",
+    "runner": "macos-15",
+    "platform": "Apple Silicon macOS"
+  },
+  {
+    "os": "macos",
+    "architecture": "x86_64",
+    "target": "x86_64-apple-darwin",
+    "runner": "macos-15-intel",
+    "platform": "Intel macOS"
+  },
+  {
+    "os": "linux",
+    "architecture": "aarch64",
+    "target": "aarch64-unknown-linux-gnu",
+    "runner": "ubuntu-22.04-arm",
+    "platform": "ARM64 GNU/Linux"
+  },
+  {
+    "os": "linux",
+    "architecture": "x86_64",
+    "target": "x86_64-unknown-linux-gnu",
+    "runner": "ubuntu-22.04",
+    "platform": "x64 GNU/Linux"
+  }
+]

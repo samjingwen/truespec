@@ -9,6 +9,7 @@ mod service;
 mod service_registry;
 mod source;
 mod tailnet;
+mod update;
 mod web;
 
 use std::{
@@ -54,6 +55,8 @@ enum Command {
         #[arg(long)]
         reset_state: bool,
     },
+    /// Update to the latest stable TrueSpec release.
+    Update,
     /// Start the shared TrueSpec background service.
     Up {
         /// Expose browser review routes privately through Tailscale Serve.
@@ -91,6 +94,17 @@ enum Command {
         protocol: u8,
         #[command(subcommand)]
         command: ConnectorCommand,
+    },
+    #[command(hide = true)]
+    UpdateHandoff {
+        #[arg(long)]
+        protocol: u8,
+        #[arg(long)]
+        installed_binary: PathBuf,
+        #[arg(long)]
+        plan: PathBuf,
+        #[command(subcommand)]
+        command: UpdateHandoffCommand,
     },
 }
 
@@ -148,6 +162,12 @@ enum ConnectorCommand {
         #[arg(long)]
         body_file: PathBuf,
     },
+}
+
+#[derive(Subcommand)]
+enum UpdateHandoffCommand {
+    Preflight,
+    Activate,
 }
 
 fn main() -> Result<()> {
@@ -257,6 +277,7 @@ fn main() -> Result<()> {
             println!("Workspace: {}", registered.workspace_id);
             Ok(())
         }
+        Command::Update => update::run(),
         Command::Up {
             tailnet,
             tailnet_port,
@@ -303,6 +324,26 @@ fn main() -> Result<()> {
                 "Unsupported connector protocol {protocol}; expected {PROTOCOL_VERSION}. Refresh the installed integration. For OpenCode, run `truespec init --integration opencode --force`."
             );
             connector(root.as_deref(), command)
+        }
+        Command::UpdateHandoff {
+            protocol,
+            installed_binary,
+            plan,
+            command,
+        } => {
+            ensure!(
+                protocol == update::HANDOFF_PROTOCOL,
+                "Unsupported update handoff protocol {protocol}; expected {}.",
+                update::HANDOFF_PROTOCOL
+            );
+            match command {
+                UpdateHandoffCommand::Preflight => {
+                    update::handoff_preflight(&installed_binary, &plan)
+                }
+                UpdateHandoffCommand::Activate => {
+                    update::handoff_activate(&installed_binary, &plan)
+                }
+            }
         }
     }
 }

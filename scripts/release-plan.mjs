@@ -4,28 +4,22 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-export const releaseTargets = Object.freeze([
-  Object.freeze({
-    target: "aarch64-apple-darwin",
-    runner: "macos-15",
-    platform: "Apple Silicon macOS",
+const targetDefinitions = JSON.parse(
+  fs.readFileSync(path.join(root, "release-targets.json"), "utf8"),
+);
+if (!Array.isArray(targetDefinitions) || targetDefinitions.length !== 4) {
+  throw new Error("release-targets.json must define exactly four targets");
+}
+export const releaseTargets = Object.freeze(
+  targetDefinitions.map(({ target, runner, platform }) => {
+    for (const [name, value] of Object.entries({ target, runner, platform })) {
+      if (typeof value !== "string" || value.length === 0) {
+        throw new Error(`release target ${name} must be a non-empty string`);
+      }
+    }
+    return Object.freeze({ target, runner, platform });
   }),
-  Object.freeze({
-    target: "x86_64-apple-darwin",
-    runner: "macos-15-intel",
-    platform: "Intel macOS",
-  }),
-  Object.freeze({
-    target: "aarch64-unknown-linux-gnu",
-    runner: "ubuntu-22.04-arm",
-    platform: "ARM64 GNU/Linux",
-  }),
-  Object.freeze({
-    target: "x86_64-unknown-linux-gnu",
-    runner: "ubuntu-22.04",
-    platform: "x64 GNU/Linux",
-  }),
-]);
+);
 
 export function packageVersion(cargoToml = path.join(root, "Cargo.toml")) {
   const manifest = fs.readFileSync(cargoToml, "utf8");

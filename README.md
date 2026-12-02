@@ -104,7 +104,7 @@ If that directory is not already on `PATH`, add it in your shell configuration:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Rerun the same installer command to upgrade after a new stable release.
+Rerun the same installer command for the first upgrade to a release that contains `truespec update`.
 To install a specific release, download that release's script and select the matching tag:
 
 ```sh
@@ -124,6 +124,46 @@ Tailscale is optional and is used only when private tailnet access is requested.
 
 Current releases do not provide Windows, Alpine Linux, or other musl-based Linux binaries.
 The Linux archives require glibc 2.35 or newer.
+
+### Update a prebuilt installation
+
+After installing a release that includes the update command, upgrade to the latest stable release with:
+
+```sh
+truespec update
+```
+
+The command can run outside a repository.
+It updates the exact executable that was invoked and does not write another copy or modify shell startup files.
+It never installs a prerelease, arbitrary version, alternate repository, unsupported target, or downgrade.
+
+Before replacement, TrueSpec:
+
+1. Resolves the latest stable release from `samjingwen/truespec`.
+2. Selects the matching supported native target.
+3. Downloads the archive and its SHA-256 sidecar over HTTPS.
+4. Rejects malformed, oversized, unsafe, or mismatched content.
+5. Runs the staged executable and requires its exact release version.
+6. Preflights globally configured integration artifacts.
+
+Only then does TrueSpec briefly pause a matching running service, atomically replace the executable, refresh configured integrations from the new binary, and restore the prior local or tailnet mode.
+The command leaves an already stopped service stopped.
+Source Markdown, project configuration, and repository review databases are not changed.
+
+An ongoing review stays open across the short maintenance pause.
+Browser and connector polling may briefly report a connection error before automatically resuming the same review.
+Queued drafts and review history are durable, but text still typed in an open composer is browser-local until queued, so keep that tab open and do not reload it during the update.
+
+Runtime SHA-256 verification checks release-asset integrity but is not GitHub provenance verification.
+Use the separate `gh attestation verify` workflow below when independent provenance verification is required.
+
+Failures before atomic replacement leave the executable, service, integrations, and review state unchanged.
+If integration activation races after replacement, rerun `truespec update`.
+If service restoration fails, the command reports that the verified binary was installed and prints the exact local or tailnet `truespec up` recovery command.
+
+Use the owning package manager to update a package-managed installation.
+Continue using `cargo install --force` for a source installation.
+Debug builds refuse self-update.
 
 ### Verify a release artifact
 
@@ -365,7 +405,8 @@ An agent reply shows the green done indicator.
 
 ### Update an installed integration
 
-Re-run initialization after upgrading the binary:
+`truespec update` automatically refreshes every integration selected in user-global configuration.
+After replacing a binary through another installation path, or to repair a manually changed generated integration, re-run initialization:
 
 ```sh
 truespec init --integration opencode --force
@@ -447,6 +488,18 @@ Run `truespec --help` for the authoritative public command surface.
 
 Connector transport and viewer operations are hidden implementation details.
 Their accepted behavior is defined by the [connector protocol specification](openspec/specs/connector-protocol/spec.md).
+
+### `truespec update`
+
+Updates a supported prebuilt installation to the latest stable TrueSpec release.
+It runs outside repositories, verifies the native archive, refreshes globally configured integrations, and preserves whether the service was stopped, local-only, or tailnet-enabled.
+
+```text
+truespec update
+```
+
+The command accepts no version, repository, integration, or service flags.
+Use the owning package manager for package-managed installations and the documented Cargo command for source installations.
 
 ### `truespec up`
 
@@ -591,6 +644,8 @@ Deleting the recoverable global registry does not delete review history; reiniti
 - Service configuration, runtime registration, routing metadata, and bounded logs use owner-only directories and files.
 - Global user configuration rejects symlinks, unsupported versions, unknown fields, and oversized content.
 - Default manual initialization updates only global configuration and local Git metadata; repository configuration is explicit through `--repo`.
+- Self-update accepts only the official latest stable release, verifies bounded archive bytes against the published SHA-256 sidecar, stages one exact native executable entry, and atomically replaces only the invoked executable path.
+- Self-update does not claim that runtime checksum verification is provenance attestation.
 - Explicit connector attachment may create validated, locally excluded workspace state, while passive integration startup and non-attachment operations remain side-effect free.
 - Mutating HTTP requests require the expected same-origin browser origin.
 - Browser routes use opaque workspace and review identities and never accept a filesystem path as routing authority.
@@ -613,6 +668,7 @@ TrueSpec is one Rust binary with ordinary internal boundaries:
 | `project` | Versioned global defaults, optional repository overrides, effective source resolution, validation, and repository-root checks. |
 | `initialize` | Multi-integration selection, complete preflight, and atomic generated-file installation. |
 | `integration` | Coding-harness adapter registry and generated plugin and skill artifacts. |
+| `update` | Stable release discovery, bounded integrity verification, native executable staging, atomic self-replacement, integration activation, and service-mode restoration. |
 | `markdown` | Safe GFM rendering, heading fragments, rendered-text projection, and source offset maps. |
 | `anchor` | Line, paragraph, list, section, selection, and general-feedback identity and relocation. |
 | `review` | SQLite schema, document identities, drafts, sessions, immutable batch snapshots, and resolution. |
@@ -639,6 +695,7 @@ The MVP intentionally does not provide:
 - Multi-user collaboration.
 - Hosted synchronization, arbitrary tunnel ingress, or LAN exposure outside the configured tailnet route.
 - Operating-system service installation such as `launchd`.
+- Background update checks or automatic release installation.
 - Automatic launching of arbitrary coding agents.
 - A dynamic connector marketplace.
 - Exactly-once guarantees for edits performed outside TrueSpec.

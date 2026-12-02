@@ -7,6 +7,7 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use dialoguer::{MultiSelect, theme::ColorfulTheme};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
@@ -15,10 +16,28 @@ use crate::{
 };
 
 pub struct InitPlan {
-    artifacts: Vec<InstallArtifact>,
-    managed_expectations: BTreeMap<PathBuf, Option<Vec<u8>>>,
-    force: bool,
+    artifacts: ArtifactPlan,
     workspace: WorkspacePlan,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactPlan {
+    artifacts: Vec<PlannedArtifact>,
+    force: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntegrationPlan {
+    artifacts: ArtifactPlan,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PlannedArtifact {
+    artifact: InstallArtifact,
+    expected: Option<Vec<u8>>,
 }
 
 pub struct WorkspacePlan {
@@ -122,6 +141,71 @@ impl InitPlan {
         for integration in integrations {
             generated.extend(integration.artifacts(context)?);
         }
+        let artifacts = ArtifactPlan::build(generated, force)?;
+        Ok(Self {
+            artifacts,
+            workspace: WorkspacePlan::build(root)?,
+        })
+    }
+
+    pub fn apply(self) -> Result<Vec<PathBuf>> {
+        self.artifacts.validate()?;
+        self.workspace.apply()?;
+        self.artifacts.apply()
+    }
+}
+
+impl IntegrationPlan {
+    pub fn build(global_path: &Path, context: &InstallContext) -> Result<Self> {
+        let global = GlobalConfig::load(global_path)?;
+        let mut generated = Vec::new();
+        for id in global.integrations() {
+            let selected = integration::integration(id)
+                .with_context(|| format!("Unknown coding integration in global config: {id}"))?;
+            generated.extend(selected.artifacts(context)?);
+        }
+        Ok(Self {
+            artifacts: ArtifactPlan::build(generated, true)?,
+        })
+    }
+
+    pub fn apply(self) -> Result<Vec<PathBuf>> {
+        self.artifacts.apply()
+    }
+
+    pub fn contents(&self) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec(self)?)
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let plan: Self =
+            serde_json::from_slice(bytes).context("Invalid TrueSpec integration update plan")?;
+        ensure!(
+            plan.artifacts.force,
+            "Integration update plan must authorize generated-file replacement"
+        );
+        Ok(plan)
+    }
+
+    pub fn has_same_outputs(&self, other: &Self) -> bool {
+        self.artifacts.force == other.artifacts.force
+            && self.artifacts.artifacts.len() == other.artifacts.artifacts.len()
+            && self
+                .artifacts
+                .artifacts
+                .iter()
+                .zip(&other.artifacts.artifacts)
+                .all(|(left, right)| {
+                    left.artifact.destination == right.artifact.destination
+                        && left.artifact.contents == right.artifact.contents
+                        && left.artifact.label == right.artifact.label
+                        && left.artifact.protected == right.artifact.protected
+                })
+    }
+}
+
+impl ArtifactPlan {
+    pub fn build(generated: Vec<InstallArtifact>, force: bool) -> Result<Self> {
         let mut deduplicated: BTreeMap<PathBuf, InstallArtifact> = BTreeMap::new();
         for artifact in generated {
             if let Some(existing) = deduplicated.get(&artifact.destination) {
@@ -137,9 +221,8 @@ impl InitPlan {
         }
         let artifacts: Vec<_> = deduplicated.into_values().collect();
         let mut conflicts = Vec::new();
-        let mut pending = Vec::new();
-        let mut managed_expectations = BTreeMap::new();
-        for artifact in &artifacts {
+        let mut planned = Vec::new();
+        for artifact in artifacts {
             let existing = match fs::read(&artifact.destination) {
                 Ok(existing) => Some(existing),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -149,11 +232,8 @@ impl InitPlan {
                     });
                 }
             };
-            if !artifact.protected {
-                managed_expectations.insert(artifact.destination.clone(), existing.clone());
-            }
-            match existing {
-                Some(existing) if existing == artifact.contents => continue,
+            match existing.as_deref() {
+                Some(existing) if existing == artifact.contents => {}
                 Some(_) if artifact.protected && !force => {
                     conflicts.push(format!(
                         "{}: {}",
@@ -163,7 +243,10 @@ impl InitPlan {
                 }
                 Some(_) | None => {}
             }
-            pending.push(artifact.clone());
+            planned.push(PlannedArtifact {
+                artifact,
+                expected: existing,
+            });
         }
         if !conflicts.is_empty() {
             bail!(
@@ -172,41 +255,19 @@ impl InitPlan {
             );
         }
         Ok(Self {
-            artifacts: pending,
-            managed_expectations,
+            artifacts: planned,
             force,
-            workspace: WorkspacePlan::build(root)?,
         })
     }
 
     pub fn apply(self) -> Result<Vec<PathBuf>> {
-        for (path, expected) in &self.managed_expectations {
-            let current = match fs::read(path) {
-                Ok(bytes) => Some(bytes),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("Cannot inspect {}", path.display()));
-                }
-            };
-            ensure!(
-                &current == expected,
-                "Managed configuration changed after initialization preflight: {}",
-                path.display()
-            );
-        }
-        self.workspace.apply()?;
+        self.validate()?;
         let mut changed = Vec::new();
-        for artifact in self.artifacts {
-            if fs::read(&artifact.destination).is_ok_and(|existing| existing == artifact.contents) {
+        for planned in self.artifacts {
+            if planned.validate_current(self.force)? {
                 continue;
             }
-            if artifact.protected && !self.force && artifact.destination.exists() {
-                bail!(
-                    "Refusing to overwrite a generated file that changed after preflight: {}",
-                    artifact.destination.display()
-                );
-            }
+            let artifact = planned.artifact;
             let directory = artifact
                 .destination
                 .parent()
@@ -235,6 +296,41 @@ impl InitPlan {
             changed.push(artifact.destination);
         }
         Ok(changed)
+    }
+
+    fn validate(&self) -> Result<()> {
+        for planned in &self.artifacts {
+            planned.validate_current(self.force)?;
+        }
+        Ok(())
+    }
+}
+
+impl PlannedArtifact {
+    fn validate_current(&self, force: bool) -> Result<bool> {
+        let current = match fs::read(&self.artifact.destination) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!("Cannot inspect {}", self.artifact.destination.display())
+                });
+            }
+        };
+        if current.as_deref() == Some(self.artifact.contents.as_slice()) {
+            return Ok(true);
+        }
+        ensure!(
+            current == self.expected,
+            "Generated file changed after preflight: {}",
+            self.artifact.destination.display()
+        );
+        ensure!(
+            force || !self.artifact.protected || current.is_none(),
+            "Refusing to overwrite a differing generated file: {}",
+            self.artifact.destination.display()
+        );
+        Ok(false)
     }
 }
 
@@ -479,6 +575,71 @@ mod tests {
     }
 
     #[test]
+    fn integration_plan_loads_deduplicated_global_selection_without_repository_writes() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().canonicalize().unwrap();
+        let repository = root.join("repository");
+        let config_dir = root.join("config");
+        let global_path = config_dir.join("truespec/config.json");
+        fs::create_dir_all(global_path.parent().unwrap()).unwrap();
+        fs::write(
+            &global_path,
+            r#"{"version":1,"integrations":["opencode","opencode"]}"#,
+        )
+        .unwrap();
+        let context = InstallContext {
+            binary: root.join("bin/truespec"),
+            config_dir: config_dir.clone(),
+        };
+
+        let changed = IntegrationPlan::build(&global_path, &context)
+            .unwrap()
+            .apply()
+            .unwrap();
+
+        assert_eq!(changed.len(), 2);
+        let plugin = config_dir.join("opencode/plugins/truespec/index.ts");
+        let skill = config_dir.join("opencode/skills/truespec-review/SKILL.md");
+        assert!(changed.contains(&plugin));
+        assert!(changed.contains(&skill));
+        assert!(
+            fs::read_to_string(plugin)
+                .unwrap()
+                .contains(root.join("bin/truespec").to_str().unwrap())
+        );
+        assert!(!repository.exists());
+    }
+
+    #[test]
+    fn integration_plan_accepts_empty_global_selection() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().canonicalize().unwrap();
+        let global_path = root.join("config/truespec/config.json");
+        GlobalConfig::empty().save(&global_path).unwrap();
+
+        assert!(
+            IntegrationPlan::build(&global_path, &context(&root))
+                .unwrap()
+                .apply()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn integration_plan_rejects_unknown_and_invalid_global_configuration() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().canonicalize().unwrap();
+        let global_path = root.join("config/truespec/config.json");
+        fs::create_dir_all(global_path.parent().unwrap()).unwrap();
+        fs::write(&global_path, r#"{"version":1,"integrations":["missing"]}"#).unwrap();
+        assert!(IntegrationPlan::build(&global_path, &context(&root)).is_err());
+
+        fs::write(&global_path, r#"{"version":2,"integrations":[]}"#).unwrap();
+        assert!(IntegrationPlan::build(&global_path, &context(&root)).is_err());
+    }
+
+    #[test]
     fn preflights_the_complete_plan_and_force_repairs_it() {
         let fixture = tempfile::tempdir().unwrap();
         let root = fixture.path().canonicalize().unwrap();
@@ -601,6 +762,28 @@ mod tests {
     }
 
     #[test]
+    fn force_does_not_overwrite_a_protected_file_changed_after_preflight() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().canonicalize().unwrap();
+        let config = ProjectConfig::new(&root, "markdown", Path::new(".")).unwrap();
+        let destination = root.join("user/generated");
+        fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        fs::write(&destination, "user file").unwrap();
+        let integration = FakeIntegration {
+            id: "fake",
+            artifacts: vec![InstallArtifact::protected(
+                &destination,
+                b"generated".to_vec(),
+                "generated",
+            )],
+        };
+        let plan = plan(&root, &config, &[&integration], true).unwrap();
+        fs::write(&destination, "newer user file").unwrap();
+        assert!(plan.apply().is_err());
+        assert_eq!(fs::read_to_string(destination).unwrap(), "newer user file");
+    }
+
+    #[test]
     fn refuses_a_managed_config_changed_after_preflight() {
         let fixture = tempfile::tempdir().unwrap();
         let root = fixture.path().canonicalize().unwrap();
@@ -612,6 +795,7 @@ mod tests {
         fs::write(&global, "user update\n").unwrap();
         assert!(plan.apply().is_err());
         assert_eq!(fs::read_to_string(global).unwrap(), "user update\n");
+        assert!(!root.join(".git/info/exclude").exists());
     }
 
     #[test]
@@ -674,6 +858,18 @@ mod tests {
             fs::read_to_string(root.join(".git/info/exclude")).unwrap(),
             "newer user change\n"
         );
+    }
+
+    #[test]
+    fn preflight_accepts_an_exact_generated_write_completed_concurrently() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().canonicalize().unwrap();
+        let destination = root.join("user/generated");
+        let artifact = InstallArtifact::protected(&destination, b"generated".to_vec(), "generated");
+        let first = ArtifactPlan::build(vec![artifact.clone()], true).unwrap();
+        let concurrent = ArtifactPlan::build(vec![artifact], true).unwrap();
+        assert_eq!(concurrent.apply().unwrap(), [destination]);
+        assert!(first.apply().unwrap().is_empty());
     }
 
     #[test]
