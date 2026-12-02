@@ -27,6 +27,7 @@ It serves an embedded browser UI, stores review state separately, and delivers d
 - `src/inbox.rs` owns connector leasing, receipts, retries, and delivery envelopes.
 - `src/service.rs` owns private global paths, lifecycle discovery, authentication, owner locking, process control, and bounded operational logs.
 - `src/tailnet.rs` owns bounded Tailscale CLI discovery, private DNS validation, Serve listener inspection, exact listener mutation, and remote readiness checks.
+- `src/update.rs` owns stable release discovery, bounded artifact verification, executable replacement, integration activation handoff, and service-mode restoration.
 - `src/service_registry.rs` owns minimal global workspace routing metadata and lazy validated project contexts.
 - `src/web.rs` owns the loopback HTTP API and embedded browser assets.
 - `web/` owns the embedded browser interface.
@@ -52,7 +53,7 @@ It serves an embedded browser UI, stores review state separately, and delivers d
 - Do not execute raw HTML, scripts, or externally loaded images from reviewed Markdown.
 - Keep `truespec/.state/` and `truespec/config/` outside document-serving routes.
 - Never require OpenSpec, OpenCode, Lavish, or Node.js at TrueSpec runtime.
-- Keep `init`, `up`, `status`, and `down` as the complete public product command surface and keep daemon internals, connector transport, and viewer operations hidden and versioned.
+- Keep `init`, `update`, `up`, `status`, and `down` as the complete public product command surface and keep daemon internals, update handoff, connector transport, and viewer operations hidden and versioned.
 - Do not add browser-based source editing, hosted synchronization, multi-user collaboration, or arbitrary agent launching without an accepted OpenSpec change.
 
 ## Browser and connector behavior

@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 
 const OPENCODE_PLUGIN: &str = include_str!("../.opencode/plugins/truespec/index.ts");
 const TRUESPEC_REVIEW_SKILL: &str = include_str!("../skills/truespec-review/SKILL.md");
 const BINARY_PLACEHOLDER: &str = "__TRUESPEC_INSTALLED_BINARY__";
 
-#[derive(Clone)]
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct InstallArtifact {
     pub destination: PathBuf,
     pub contents: Vec<u8>,

@@ -35,6 +35,17 @@ assert.deepEqual(
     "x86_64-unknown-linux-gnu",
   ],
 );
+const targetDefinitions = JSON.parse(
+  fs.readFileSync(path.join(root, "release-targets.json"), "utf8"),
+);
+assert.deepEqual(
+  releaseTargets,
+  targetDefinitions.map(({ target, runner, platform }) => ({ target, runner, platform })),
+);
+assert.match(
+  fs.readFileSync(path.join(root, "src/update.rs"), "utf8"),
+  /include_str!\("\.\.\/release-targets\.json"\)/,
+);
 assert.throws(() => createReleasePlan("v0.1.0"), /does not match Cargo package version/);
 
 const workflow = fs.readFileSync(path.join(root, ".github/workflows/release.yml"), "utf8");

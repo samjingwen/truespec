@@ -152,6 +152,10 @@ impl ServicePaths {
         self.state_dir.join("service-maintenance.lock")
     }
 
+    fn update_lock(&self) -> PathBuf {
+        self.state_dir.join("service-update.lock")
+    }
+
     fn lifecycle_lock(&self) -> PathBuf {
         self.state_dir.join("service-lifecycle.lock")
     }
@@ -197,6 +201,7 @@ impl OwnerLock {
 }
 
 pub struct MaintenanceLock(File);
+pub struct UpdateLock(File);
 struct LifecycleLock(File);
 
 pub struct ResetOutcome {
@@ -227,6 +232,15 @@ impl MaintenanceLock {
     }
 }
 
+impl UpdateLock {
+    pub fn acquire(paths: &ServicePaths) -> Result<Self> {
+        paths.ensure()?;
+        let file = secure_open(&paths.update_lock(), true, false)?;
+        FileExt::lock_exclusive(&file).context("Cannot lock TrueSpec update ownership")?;
+        Ok(Self(file))
+    }
+}
+
 impl LifecycleLock {
     fn acquire(paths: &ServicePaths) -> Result<Self> {
         paths.ensure()?;
@@ -241,6 +255,12 @@ impl LifecycleLock {
 }
 
 impl Drop for MaintenanceLock {
+    fn drop(&mut self) {
+        let _ = FileExt::unlock(&self.0);
+    }
+}
+
+impl Drop for UpdateLock {
     fn drop(&mut self) {
         let _ = FileExt::unlock(&self.0);
     }
@@ -1985,6 +2005,7 @@ mod tests {
     use std::{
         io::{Read as _, Write as _},
         net::TcpListener,
+        sync::mpsc,
         thread,
     };
 
@@ -2079,6 +2100,23 @@ mod tests {
                 0o700
             );
         }
+    }
+
+    #[test]
+    fn update_lock_serializes_contenders() {
+        let fixture = tempfile::tempdir().unwrap();
+        let paths = paths(fixture.path());
+        let first = UpdateLock::acquire(&paths).unwrap();
+        let contender_paths = paths.clone();
+        let (sender, receiver) = mpsc::channel();
+        let contender = thread::spawn(move || {
+            let _lock = UpdateLock::acquire(&contender_paths).unwrap();
+            sender.send(()).unwrap();
+        });
+        assert!(receiver.recv_timeout(Duration::from_millis(100)).is_err());
+        drop(first);
+        receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        contender.join().unwrap();
     }
 
     #[test]
