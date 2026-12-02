@@ -23,9 +23,9 @@ function sha256(value) {
 }
 
 const plan = createReleasePlan();
-assert.equal(packageVersion(), "0.1.1");
-assert.equal(plan.tag, "v0.1.1");
-assert.equal(plan.version, "0.1.1");
+assert.equal(packageVersion(), "0.1.2");
+assert.equal(plan.tag, "v0.1.2");
+assert.equal(plan.version, "0.1.2");
 assert.deepEqual(
   releaseTargets.map(({ target }) => target),
   [
@@ -99,7 +99,7 @@ try {
 
   const manifest = createReleaseManifest({
     directory: fixture,
-    tag: "v0.1.1",
+    tag: "v0.1.2",
     commit: "a".repeat(40),
   });
   assert.equal(manifest.schema_version, 1);
@@ -126,7 +126,7 @@ try {
     () =>
       createReleaseManifest({
         directory: fixture,
-        tag: "v0.1.1",
+        tag: "v0.1.2",
         commit: "a".repeat(40),
       }),
     /sidecar names wrong-name\.tar\.gz/,
@@ -139,7 +139,7 @@ try {
     () =>
       createReleaseManifest({
         directory: fixture,
-        tag: "v0.1.1",
+        tag: "v0.1.2",
         commit: "a".repeat(40),
       }),
     /checksum mismatch/,

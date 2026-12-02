@@ -1077,7 +1077,7 @@ fn update_repairs_integrations_when_current_and_never_downgrades() {
     let global = home.join("config/truespec/config.json");
     fs::create_dir_all(global.parent().unwrap()).unwrap();
     fs::write(&global, r#"{"version":1,"integrations":["opencode"]}"#).unwrap();
-    let (current_base, current_server) = update_release_server("v0.1.1", 1);
+    let (current_base, current_server) = update_release_server("v0.1.2", 1);
     let current = configured_command(&root, &["update"])
         .env("TRUESPEC_TEST_ALLOW_SELF_UPDATE", "1")
         .env("TRUESPEC_TEST_UPDATE_BASE_URL", current_base)
@@ -1116,11 +1116,11 @@ fn update_repairs_integrations_when_current_and_never_downgrades() {
 fn copied_binary_updates_itself_from_loopback_outside_a_repository() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
-    let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
-    let candidate = copied_binary(&root.join("candidate"), "0.1.1", "0.1.2");
+    let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
+    let candidate = copied_binary(&root.join("candidate"), "0.1.2", "0.1.3");
     let target = release_target();
     let archive = release_archive(&candidate, target);
-    let (base, server) = update_artifact_server("v0.1.2", target, archive);
+    let (base, server) = update_artifact_server("v0.1.3", target, archive);
     let original = fs::read(CLI).unwrap();
     let candidate_before = fs::read(&candidate).unwrap();
     let home = service_home(&root);
@@ -1142,12 +1142,12 @@ fn copied_binary_updates_itself_from_loopback_outside_a_repository() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("Updated TrueSpec to 0.1.2"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Updated TrueSpec to 0.1.3"));
     let version = Command::new(&installed).arg("--version").output().unwrap();
     assert!(version.status.success());
     assert_eq!(
         String::from_utf8(version.stdout).unwrap().trim(),
-        "truespec 0.1.2"
+        "truespec 0.1.3"
     );
     assert_eq!(fs::read(&candidate).unwrap(), candidate_before);
     assert_eq!(fs::read(CLI).unwrap(), original);
@@ -1166,8 +1166,8 @@ fn copied_binary_updates_itself_from_loopback_outside_a_repository() {
         requests,
         [
             "/latest",
-            &format!("/releases/download/v0.1.2/truespec-{target}.tar.gz.sha256"),
-            &format!("/releases/download/v0.1.2/truespec-{target}.tar.gz"),
+            &format!("/releases/download/v0.1.3/truespec-{target}.tar.gz.sha256"),
+            &format!("/releases/download/v0.1.3/truespec-{target}.tar.gz"),
         ]
     );
 }
@@ -1178,8 +1178,8 @@ fn update_resumes_the_same_local_review_and_connector_state() {
     let root = fixture.path().canonicalize().unwrap();
     fs::create_dir(root.join(".git")).unwrap();
     write(&root, "guide.md", "# Guide\n\nReview this text.\n");
-    let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
-    let candidate = copied_binary(&root.join("candidate"), "0.1.1", "0.1.2");
+    let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
+    let candidate = copied_binary(&root.join("candidate"), "0.1.2", "0.1.3");
     let attach_output = configured_binary_command(
         &installed,
         &root,
@@ -1213,7 +1213,7 @@ fn update_resumes_the_same_local_review_and_connector_state() {
     )
     .unwrap();
     assert_eq!(status["state"], "running");
-    assert_eq!(status["version"], "0.1.1");
+    assert_eq!(status["version"], "0.1.2");
     let endpoint = string(&status["endpoint"]);
     let origin = endpoint.trim_end_matches('/');
     let client = reqwest::blocking::Client::new();
@@ -1255,7 +1255,7 @@ fn update_resumes_the_same_local_review_and_connector_state() {
 
     let target = release_target();
     let (base, server) =
-        update_artifact_server("v0.1.2", target, release_archive(&candidate, target));
+        update_artifact_server("v0.1.3", target, release_archive(&candidate, target));
     let updated = isolated_update_command(&installed, &root, &base)
         .output()
         .unwrap();
@@ -1274,7 +1274,7 @@ fn update_resumes_the_same_local_review_and_connector_state() {
     )
     .unwrap();
     assert_eq!(new_status["state"], "running");
-    assert_eq!(new_status["version"], "0.1.2");
+    assert_eq!(new_status["version"], "0.1.3");
     let new_endpoint = string(&new_status["endpoint"]);
     let after: Value = client
         .get(format!(
@@ -1322,8 +1322,8 @@ fn update_resumes_the_same_local_review_and_connector_state() {
 fn update_preserves_verified_tailnet_listener_and_port() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
-    let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
-    let candidate = copied_binary(&root.join("candidate"), "0.1.1", "0.1.2");
+    let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
+    let candidate = copied_binary(&root.join("candidate"), "0.1.2", "0.1.3");
     let (tailscale, tailnet_state, tailnet_log) = install_fake_tailnet(&root);
     let service_port = available_port();
     let https_port = "18443";
@@ -1349,7 +1349,7 @@ fn update_preserves_verified_tailnet_listener_and_port() {
 
     let target = release_target();
     let (base, server) =
-        update_artifact_server("v0.1.2", target, release_archive(&candidate, target));
+        update_artifact_server("v0.1.3", target, release_archive(&candidate, target));
     let updated = isolated_update_command(&installed, &root, &base)
         .env("TRUESPEC_TAILSCALE_BIN", &tailscale)
         .output()
@@ -1370,7 +1370,7 @@ fn update_preserves_verified_tailnet_listener_and_port() {
         .unwrap();
     assert!(status.status.success());
     let status: Value = serde_json::from_slice(&status.stdout).unwrap();
-    assert_eq!(status["version"], "0.1.2");
+    assert_eq!(status["version"], "0.1.3");
     assert_eq!(status["tailnet"]["enabled"], true);
     assert_eq!(status["tailnet"]["verified"], true);
     assert_eq!(status["tailnet"]["https_port"], 18_443);
@@ -1389,8 +1389,8 @@ fn update_preserves_verified_tailnet_listener_and_port() {
 fn update_refuses_an_incompatible_service_without_signaling_or_mutation() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
-    let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
-    let candidate = copied_binary(&root.join("candidate"), "0.1.1", "0.1.2");
+    let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
+    let candidate = copied_binary(&root.join("candidate"), "0.1.2", "0.1.3");
     let running = configured_binary_command(&candidate, &root, &["up", "--json"])
         .output()
         .unwrap();
@@ -1416,7 +1416,7 @@ fn update_refuses_an_incompatible_service_without_signaling_or_mutation() {
 
     let target = release_target();
     let (base, server) =
-        update_artifact_server("v0.1.2", target, release_archive(&candidate, target));
+        update_artifact_server("v0.1.3", target, release_archive(&candidate, target));
     let refused = isolated_update_command(&installed, &root, &base)
         .output()
         .unwrap();
@@ -1450,8 +1450,8 @@ fn update_refuses_an_incompatible_service_without_signaling_or_mutation() {
 fn update_refuses_unverified_tailnet_ownership_without_listener_mutation() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
-    let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
-    let candidate = copied_binary(&root.join("candidate"), "0.1.1", "0.1.2");
+    let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
+    let candidate = copied_binary(&root.join("candidate"), "0.1.2", "0.1.3");
     let (tailscale, tailnet_state, tailnet_log) = install_fake_tailnet(&root);
     let started = configured_binary_command(
         &installed,
@@ -1486,7 +1486,7 @@ fn update_refuses_unverified_tailnet_ownership_without_listener_mutation() {
 
     let target = release_target();
     let (base, server) =
-        update_artifact_server("v0.1.2", target, release_archive(&candidate, target));
+        update_artifact_server("v0.1.3", target, release_archive(&candidate, target));
     let refused = isolated_update_command(&installed, &root, &base)
         .env("TRUESPEC_TAILSCALE_BIN", &tailscale)
         .output()
@@ -1541,8 +1541,8 @@ fn update_refuses_unverified_tailnet_ownership_without_listener_mutation() {
 fn update_rolls_forward_after_integration_race_and_repairs_idempotently() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
-    let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
-    let candidate = copied_binary(&root.join("candidate"), "0.1.1", "0.1.2");
+    let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
+    let candidate = copied_binary(&root.join("candidate"), "0.1.2", "0.1.3");
     let home = service_home(&root);
     let global = home.join("config/truespec/config.json");
     fs::create_dir_all(global.parent().unwrap()).unwrap();
@@ -1555,7 +1555,7 @@ fn update_rolls_forward_after_integration_race_and_repairs_idempotently() {
     fs::write(&pause, "pause").unwrap();
     let target = release_target();
     let (base, server) =
-        update_artifact_server("v0.1.2", target, release_archive(&candidate, target));
+        update_artifact_server("v0.1.3", target, release_archive(&candidate, target));
     let mut command = isolated_update_command(&installed, &root, &base);
     command
         .env("TRUESPEC_TEST_UPDATE_PAUSE_AFTER_PREFLIGHT", &pause)
@@ -1577,12 +1577,12 @@ fn update_rolls_forward_after_integration_race_and_repairs_idempotently() {
             .output()
             .unwrap()
             .stdout,
-        b"truespec 0.1.2\n"
+        b"truespec 0.1.3\n"
     );
     assert_eq!(fs::read_to_string(&plugin).unwrap(), "concurrent user edit");
     server.join().unwrap();
 
-    let (repair_base, repair_server) = update_release_server("v0.1.2", 1);
+    let (repair_base, repair_server) = update_release_server("v0.1.3", 1);
     let repaired = isolated_update_command(&installed, &root, &repair_base)
         .output()
         .unwrap();
@@ -1600,8 +1600,8 @@ fn update_rolls_forward_after_integration_race_and_repairs_idempotently() {
 fn concurrent_updates_serialize_and_recheck_the_installed_version() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
-    let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
-    let candidate = copied_binary(&root.join("candidate"), "0.1.1", "0.1.2");
+    let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
+    let candidate = copied_binary(&root.join("candidate"), "0.1.2", "0.1.3");
     assert!(
         configured_binary_command(&installed, &root, &["up", "--json"])
             .output()
@@ -1614,7 +1614,7 @@ fn concurrent_updates_serialize_and_recheck_the_installed_version() {
     let started = pause.with_extension("started");
     fs::write(&pause, "pause").unwrap();
     let (first_base, first_server) =
-        update_artifact_server("v0.1.2", target, release_archive(&candidate, target));
+        update_artifact_server("v0.1.3", target, release_archive(&candidate, target));
     let mut first_command = isolated_update_command(&installed, &root, &first_base);
     first_command
         .env("TRUESPEC_TEST_UPDATE_PAUSE_AFTER_PREFLIGHT", &pause)
@@ -1623,7 +1623,7 @@ fn concurrent_updates_serialize_and_recheck_the_installed_version() {
     let first = first_command.spawn().unwrap();
     wait_for_file(&started);
 
-    let (second_base, second_server) = update_release_server("v0.1.2", 1);
+    let (second_base, second_server) = update_release_server("v0.1.3", 1);
     let second = isolated_update_command(&installed, &root, &second_base)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1652,7 +1652,7 @@ fn concurrent_updates_serialize_and_recheck_the_installed_version() {
             .output()
             .unwrap()
             .stdout,
-        b"truespec 0.1.2\n"
+        b"truespec 0.1.3\n"
     );
     let status: Value = serde_json::from_slice(
         &configured_binary_command(&installed, &root, &["status", "--json"])
@@ -1662,7 +1662,7 @@ fn concurrent_updates_serialize_and_recheck_the_installed_version() {
     )
     .unwrap();
     assert_eq!(status["state"], "running");
-    assert_eq!(status["version"], "0.1.2");
+    assert_eq!(status["version"], "0.1.3");
     assert!(
         configured_binary_command(&installed, &root, &["down", "--json"])
             .output()
@@ -1676,22 +1676,22 @@ fn concurrent_updates_serialize_and_recheck_the_installed_version() {
 fn update_reports_local_restart_failure_and_remains_recoverable() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
-    let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
-    let candidate = copied_binary(&root.join("candidate"), "0.1.1", "0.1.2");
+    let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
+    let candidate = copied_binary(&root.join("candidate"), "0.1.2", "0.1.3");
     let started = configured_binary_command(&installed, &root, &["up", "--json"])
         .output()
         .unwrap();
     assert!(started.status.success());
     let target = release_target();
     let (base, server) =
-        update_artifact_server("v0.1.2", target, release_archive(&candidate, target));
+        update_artifact_server("v0.1.3", target, release_archive(&candidate, target));
     let failed = isolated_update_command(&installed, &root, &base)
         .env("TRUESPEC_TEST_FAIL_SERVICE_RESTART", "1")
         .output()
         .unwrap();
     assert!(!failed.status.success());
     let error = String::from_utf8_lossy(&failed.stderr);
-    assert!(error.contains("binary and integrations updated to 0.1.2"));
+    assert!(error.contains("binary and integrations updated to 0.1.3"));
     assert!(error.contains("Run `truespec up`"));
     server.join().unwrap();
 
@@ -1708,7 +1708,7 @@ fn update_reports_local_restart_failure_and_remains_recoverable() {
         .unwrap();
     assert!(recovered.status.success());
     let recovered: Value = serde_json::from_slice(&recovered.stdout).unwrap();
-    assert_eq!(recovered["version"], "0.1.2");
+    assert_eq!(recovered["version"], "0.1.3");
     assert!(
         configured_binary_command(&installed, &root, &["down", "--json"])
             .output()
@@ -1722,7 +1722,7 @@ fn update_reports_local_restart_failure_and_remains_recoverable() {
 fn update_rejects_debug_builds_and_malformed_release_metadata_without_mutation() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
-    let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
+    let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
     let installed_before = fs::read(&installed).unwrap();
     let markers = update_markers(&root);
     let home = service_home(&root);
@@ -1756,23 +1756,23 @@ fn update_rejects_debug_builds_and_malformed_release_metadata_without_mutation()
 fn update_rejects_checksum_archive_and_version_failures_without_mutation() {
     let candidate_fixture = tempfile::tempdir().unwrap();
     let candidate_root = candidate_fixture.path().canonicalize().unwrap();
-    let candidate = copied_binary(&candidate_root, "0.1.1", "0.1.2");
+    let candidate = copied_binary(&candidate_root, "0.1.2", "0.1.3");
     let target = release_target();
     let valid_archive = release_archive(&candidate, target);
 
     for (name, tag, archive, checksum) in [
         (
             "checksum",
-            "v0.1.2",
+            "v0.1.3",
             valid_archive.clone(),
             Some("0".repeat(64)),
         ),
-        ("archive", "v0.1.2", b"not a gzip archive".to_vec(), None),
-        ("version", "v0.1.3", valid_archive.clone(), None),
+        ("archive", "v0.1.3", b"not a gzip archive".to_vec(), None),
+        ("version", "v0.1.4", valid_archive.clone(), None),
     ] {
         let fixture = tempfile::tempdir().unwrap();
         let root = fixture.path().canonicalize().unwrap();
-        let installed = copied_binary(&root.join("installed"), "0.1.1", "0.1.1");
+        let installed = copied_binary(&root.join("installed"), "0.1.2", "0.1.2");
         let installed_before = fs::read(&installed).unwrap();
         let markers = update_markers(&root);
         let (base, server) = update_artifact_server_with_checksum(tag, target, archive, checksum);
@@ -1797,7 +1797,7 @@ fn update_rejects_unwritable_installations_and_unsupported_hosts_without_mutatio
 
     let unwritable_fixture = tempfile::tempdir().unwrap();
     let unwritable_root = unwritable_fixture.path().canonicalize().unwrap();
-    let installed = copied_binary(&unwritable_root.join("installed"), "0.1.1", "0.1.1");
+    let installed = copied_binary(&unwritable_root.join("installed"), "0.1.2", "0.1.2");
     let installed_before = fs::read(&installed).unwrap();
     let markers = update_markers(&unwritable_root);
     let parent = installed.parent().unwrap();
@@ -1812,10 +1812,10 @@ fn update_rejects_unwritable_installations_and_unsupported_hosts_without_mutatio
 
     let unsupported_fixture = tempfile::tempdir().unwrap();
     let unsupported_root = unsupported_fixture.path().canonicalize().unwrap();
-    let unsupported_binary = copied_binary(&unsupported_root.join("installed"), "0.1.1", "0.1.1");
+    let unsupported_binary = copied_binary(&unsupported_root.join("installed"), "0.1.2", "0.1.2");
     let unsupported_before = fs::read(&unsupported_binary).unwrap();
     let unsupported_markers = update_markers(&unsupported_root);
-    let (base, server) = update_release_server("v0.1.2", 1);
+    let (base, server) = update_release_server("v0.1.3", 1);
     let unsupported = isolated_update_command(&unsupported_binary, &unsupported_root, &base)
         .env("TRUESPEC_TEST_UPDATE_OS", "windows")
         .output()
