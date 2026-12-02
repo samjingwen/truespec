@@ -58,7 +58,7 @@ try {
   fs.mkdirSync(packageRoot, { recursive: true });
 
   const fixtureBinary = path.join(packageRoot, "truespec");
-  fs.writeFileSync(fixtureBinary, '#!/bin/sh\nprintf "truespec 0.1.0\\n"\n', {
+  fs.writeFileSync(fixtureBinary, '#!/bin/sh\nprintf "truespec 0.1.1\\n"\n', {
     mode: 0o755,
   });
   requireSuccess(
@@ -80,14 +80,14 @@ try {
     TRUESPEC_DOWNLOAD_BASE: pathToFileURL(`${assets}${path.sep}`).href,
     TRUESPEC_INSTALL_DIR: installDir,
     TRUESPEC_TEST_ALLOW_FILE: "1",
-    TRUESPEC_VERSION: "v0.1.0",
+    TRUESPEC_VERSION: "v0.1.1",
   };
   const installed = run("sh", [installer], { env: baseEnvironment });
   requireSuccess(installed, "fixture installation");
-  assert.match(installed.stdout, /Installed truespec 0\.1\.0/);
+  assert.match(installed.stdout, /Installed truespec 0\.1\.1/);
   const installedBinary = path.join(installDir, "truespec");
   requireSuccess(run(installedBinary, ["--version"]), "installed fixture binary");
-  assert.equal(run(installedBinary, ["--version"]).stdout.trim(), "truespec 0.1.0");
+  assert.equal(run(installedBinary, ["--version"]).stdout.trim(), "truespec 0.1.1");
 
   fs.writeFileSync(installedBinary, '#!/bin/sh\nprintf "truespec 0.0.9\\n"\n', {
     mode: 0o755,

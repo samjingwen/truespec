@@ -1,6 +1,6 @@
 [package]
 name = "truespec"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Review project documentation and hand feedback to a coding agent"
 license = "MIT"

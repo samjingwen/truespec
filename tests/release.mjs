@@ -23,9 +23,9 @@ function sha256(value) {
 }
 
 const plan = createReleasePlan();
-assert.equal(packageVersion(), "0.1.0");
-assert.equal(plan.tag, "v0.1.0");
-assert.equal(plan.version, "0.1.0");
+assert.equal(packageVersion(), "0.1.1");
+assert.equal(plan.tag, "v0.1.1");
+assert.equal(plan.version, "0.1.1");
 assert.deepEqual(
   releaseTargets.map(({ target }) => target),
   [
@@ -35,7 +35,7 @@ assert.deepEqual(
     "x86_64-unknown-linux-gnu",
   ],
 );
-assert.throws(() => createReleasePlan("v0.1.1"), /does not match Cargo package version/);
+assert.throws(() => createReleasePlan("v0.1.0"), /does not match Cargo package version/);
 
 const workflow = fs.readFileSync(path.join(root, ".github/workflows/release.yml"), "utf8");
 assert.match(workflow, /^  pull_request:\s*$/m);
@@ -88,7 +88,7 @@ try {
 
   const manifest = createReleaseManifest({
     directory: fixture,
-    tag: "v0.1.0",
+    tag: "v0.1.1",
     commit: "a".repeat(40),
   });
   assert.equal(manifest.schema_version, 1);
@@ -115,7 +115,7 @@ try {
     () =>
       createReleaseManifest({
         directory: fixture,
-        tag: "v0.1.0",
+        tag: "v0.1.1",
         commit: "a".repeat(40),
       }),
     /sidecar names wrong-name\.tar\.gz/,
@@ -128,7 +128,7 @@ try {
     () =>
       createReleaseManifest({
         directory: fixture,
-        tag: "v0.1.0",
+        tag: "v0.1.1",
         commit: "a".repeat(40),
       }),
     /checksum mismatch/,
