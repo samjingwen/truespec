@@ -18,7 +18,7 @@
 ## 4. Integration Verification and Delivery
 
 - [x] 4.1 Run formatting, Clippy, all Rust tests, locked build, browser and OpenCode integration, strict OpenSpec validation, and `git diff --check`; review the complete diff with Hardlook, audit public-data boundaries, and rerun every invalidated check after accepted fixes.
-- [ ] 4.2 Push the exact verified head, open the implementation pull request with initialization-boundary decisions and failure evidence, and merge only after `Quality`, `Browser and OpenCode`, `Release / Plan`, and every review conversation pass.
+- [x] 4.2 Push the exact verified head, open the implementation pull request with initialization-boundary decisions and failure evidence, and merge only after `Quality`, `Browser and OpenCode`, `Release / Plan`, and every review conversation pass.
 
 ## Workflow follow-up
 
