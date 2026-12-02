@@ -10,6 +10,7 @@ const generalComposer = elements["general-composer"];
 const generalComposerBody = elements["general-composer-body"];
 const generalComposerToggle = elements["general-composer-toggle"];
 const generalComment = elements["general-comment"];
+const reviewFooter = elements["review-footer"];
 const workspaceMatch = location.pathname.match(/^\/w\/([^/]+)\/?$/);
 const workspaceId = workspaceMatch ? decodeURIComponent(workspaceMatch[1]) : undefined;
 const wideLayout = window.matchMedia("(min-width: 60rem)");
@@ -143,15 +144,23 @@ function syncDocumentToolbarOffset() {
 }
 
 function updateGeneralComposerDisclosure() {
-  const pending = !!generalComment.value.trim();
+  const pending = !!generalComment.value.trim() || !!board?.comments.some(item => !item.batch_id);
   generalComposer.dataset.collapsed = String(generalComposerCollapsed);
   generalComposer.dataset.pending = String(pending);
   generalComposerBody.hidden = generalComposerCollapsed;
   generalComposerToggle.setAttribute("aria-expanded", String(!generalComposerCollapsed));
-  const action = generalComposerCollapsed ? "Expand general feedback" : "Collapse general feedback";
+  const action = generalComposerCollapsed ? "Show feedback controls" : "Hide feedback controls";
   const label = generalComposerCollapsed && pending ? `${action}, pending feedback` : action;
   generalComposerToggle.setAttribute("aria-label", label);
   generalComposerToggle.title = label;
+  syncReviewFooter();
+}
+
+function syncReviewFooter() {
+  const actionsHidden = !board || board.review.ended || generalComposerCollapsed;
+  elements.handoff.hidden = actionsHidden;
+  reviewFooter.dataset.actionsHidden = String(actionsHidden);
+  reviewFooter.hidden = actionsHidden && elements.error.hidden && elements.status.hidden;
 }
 
 function toggleGeneralComposer() {
@@ -330,6 +339,7 @@ function makeButton(text, style, action, key) {
 function textState(key, text = "") {
   elements[key].textContent = text;
   elements[key].hidden = !text;
+  if (key === "error" || key === "status") syncReviewFooter();
 }
 
 function problem(error) {
@@ -790,7 +800,6 @@ function renderReview() {
     : "This browser review has ended. Any feedback you sent stays in the local inbox.";
   elements["new-review"].hidden = !!connector;
   elements["new-review"].textContent = board.latest === reviewId ? "Start a new review" : "Open current review";
-  elements.handoff.hidden = readonly;
   const list = elements["review-list"];
   const focusKey = document.activeElement?.dataset.focusKey;
   const items = [
