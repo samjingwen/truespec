@@ -104,13 +104,13 @@ If that directory is not already on `PATH`, add it in your shell configuration:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Rerun the same installer command for the first upgrade to a release that contains `truespec update`.
+If the installed binary does not recognize `truespec update`, rerun the installer once to reach a release that contains it.
 To install a specific release, download that release's script and select the matching tag:
 
 ```sh
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -LsSf \
-  https://github.com/samjingwen/truespec/releases/download/v0.1.1/install.sh |
-  TRUESPEC_VERSION=v0.1.1 sh
+  https://github.com/samjingwen/truespec/releases/download/v0.1.2/install.sh |
+  TRUESPEC_VERSION=v0.1.2 sh
 ```
 
 Verify the installed version:
@@ -180,7 +180,7 @@ Choose one target:
 Download an archive and checksum:
 
 ```sh
-version=v0.1.1
+version=v0.1.2
 target=aarch64-apple-darwin
 base="https://github.com/samjingwen/truespec/releases/download/$version"
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLO \
