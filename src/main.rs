@@ -354,14 +354,24 @@ fn print_service_status(status: &service::Status, json: bool) -> Result<()> {
 
 fn connector(root: Option<&std::path::Path>, command: ConnectorCommand) -> Result<()> {
     let root = configured_root(root)?;
-    if matches!(&command, ConnectorCommand::Attach { .. }) {
+    let workspace_plan = if matches!(&command, ConnectorCommand::Attach { .. }) {
         let paths = service::ServicePaths::resolve()?;
         let global = project::GlobalConfig::load(&paths.user_config())?;
         let config = project::ProjectConfig::resolve(&root, &global)?;
         config.adapter().open(&root, config.source_path())?;
-    }
+        review::Store::preflight_existing(&root)?;
+        Some(initialize::WorkspacePlan::build(&root)?)
+    } else {
+        None
+    };
     let mut client = service::ServiceClient::open()?;
     client.ensure_up()?;
+    if let Some(plan) = workspace_plan {
+        plan.apply()?;
+        client.register(&root).context(
+            "TrueSpec prepared this repository, but workspace registration did not complete. Retry the review command after fixing the service error.",
+        )?;
+    }
     let output = match command {
         ConnectorCommand::Attach {
             kind: name,
