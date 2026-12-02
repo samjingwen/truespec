@@ -678,17 +678,22 @@ async function exercise(mode, width) {
         const body = document.querySelector("#general-composer-body");
         return {
           expanded: toggle.getAttribute("aria-expanded"),
+          controls: toggle.getAttribute("aria-controls"),
           label: toggle.getAttribute("aria-label"),
           bodyHidden: body.hidden,
+          handoffHidden: document.querySelector("#handoff").hidden,
+          footerHidden: document.querySelector(".review-footer").hidden,
           collapsed: document.querySelector("#general-composer").dataset.collapsed,
           opacity: Number.parseFloat(getComputedStyle(toggle).opacity),
         };
       });
       check(composerDisclosure.expanded === "true"
-        && composerDisclosure.label === "Collapse general feedback"
-        && !composerDisclosure.bodyHidden && composerDisclosure.collapsed === "false"
+        && composerDisclosure.controls === "general-composer-body handoff"
+        && composerDisclosure.label === "Hide feedback controls"
+        && !composerDisclosure.bodyHidden && !composerDisclosure.handoffHidden
+        && !composerDisclosure.footerHidden && composerDisclosure.collapsed === "false"
         && (${width < 960} ? composerDisclosure.opacity === 1 : composerDisclosure.opacity > 0),
-        "General feedback starts expanded with an accessible disclosure control: "
+        "Feedback controls start expanded with an accessible disclosure control: "
           + JSON.stringify(composerDisclosure));
       await page.eval(() => document.querySelector("#general-composer-toggle").focus());
       check(await page.eval(() => document.activeElement.id === "general-composer-toggle"
@@ -700,17 +705,21 @@ async function exercise(mode, width) {
         const toggle = document.querySelector("#general-composer-toggle");
         return form.dataset.collapsed === "true"
           && document.querySelector("#general-composer-body").hidden
+          && document.querySelector("#handoff").hidden
+          && document.querySelector(".review-footer").hidden
           && toggle.getAttribute("aria-expanded") === "false"
-          && toggle.getAttribute("aria-label") === "Expand general feedback"
+          && toggle.getAttribute("aria-label") === "Show feedback controls"
           && localStorage.getItem("truespec.general-composer.collapsed") === "true";
-      }), "Collapsing general feedback hides its body and saves the preference");
+      }), "Hiding feedback controls collapses the composer, actions, and empty footer");
       const collapsedComposerUrl = await page.eval(() => location.href);
       await page.open(collapsedComposerUrl);
       await page.wait("#article:not([hidden])");
       await showPanel("review");
       check(await page.eval(() => document.querySelector("#general-composer").dataset.collapsed === "true"
-        && document.querySelector("#general-composer-body").hidden),
-        "The collapsed general-feedback preference survives reload");
+        && document.querySelector("#general-composer-body").hidden
+        && document.querySelector("#handoff").hidden
+        && document.querySelector(".review-footer").hidden),
+        "The hidden feedback-controls preference survives reload");
       await page.click("#general-composer-toggle");
       await page.fill("#general-comment", "Pending feedback stays here.");
       await page.click("#general-composer-toggle");
@@ -720,12 +729,16 @@ async function exercise(mode, width) {
         return form.dataset.collapsed === "true" && form.dataset.pending === "true"
           && document.querySelector("#general-comment").value === "Pending feedback stays here."
           && !document.querySelector("#send").disabled
-          && toggle.getAttribute("aria-label") === "Expand general feedback, pending feedback";
-      }), "Collapsed pending feedback stays visible to submission and exposes its hidden state");
+          && document.querySelector("#handoff").hidden
+          && document.querySelector(".review-footer").hidden
+          && toggle.getAttribute("aria-label") === "Show feedback controls, pending feedback";
+      }), "Hidden typed feedback stays pending while its send actions remain collapsed");
       await page.click("#general-composer-toggle");
       check(await page.eval(() => document.activeElement.id === "general-comment"
-        && document.querySelector("#general-comment").value === "Pending feedback stays here."),
-        "Expanding general feedback restores the same text and focuses the textarea");
+        && document.querySelector("#general-comment").value === "Pending feedback stays here."
+        && !document.querySelector("#handoff").hidden
+        && !document.querySelector(".review-footer").hidden),
+        "Showing feedback controls restores text, actions, footer, and textarea focus");
       await page.fill("#general-comment", "");
       check(await page.eval(() => !document.querySelector(".review-tabs")
         && document.querySelector(".review-empty h3").textContent === "No comments yet"),
@@ -936,6 +949,21 @@ async function exercise(mode, width) {
         && reviewState.paths[4] !== reviewState.paths[0],
         "Five chronological drafts retain inline document context: " + JSON.stringify(reviewState));
       await showPanel("review");
+      await page.eval(() => {
+        window.__feedHeightBeforeCollapse = document.querySelector("#review-scroll").clientHeight;
+      });
+      await page.click("#general-composer-toggle");
+      check(await page.eval(() => {
+        const toggle = document.querySelector("#general-composer-toggle");
+        return document.querySelector("#review-scroll").clientHeight > window.__feedHeightBeforeCollapse
+          && document.querySelector("#general-composer").dataset.pending === "true"
+          && document.querySelector("#general-composer-body").hidden
+          && document.querySelector("#handoff").hidden
+          && !document.querySelector(".review-footer").hidden
+          && !document.querySelector("#status").hidden
+          && toggle.getAttribute("aria-label") === "Show feedback controls, pending feedback";
+      }), "Hiding queued-draft controls gives space to the feed while preserving active status");
+      await page.click("#general-composer-toggle");
       check(await page.eval(() => {
         const input = document.querySelector("#general-comment").getBoundingClientRect();
         const actions = document.querySelector("#handoff").getBoundingClientRect();
@@ -955,6 +983,14 @@ async function exercise(mode, width) {
           && item.querySelector(":scope > p").textContent === "A general note.\\nNo annotation needed."
           && !item.textContent.includes("Draft") && document.querySelector("#status").textContent === "Comment queued.";
       }), "Enter queues unanchored general feedback into the feed without a Draft label");
+      await page.click("#general-composer-toggle");
+      check(await page.eval(() => document.querySelector("#general-composer-body").hidden
+        && document.querySelector("#handoff").hidden
+        && !document.querySelector(".review-footer").hidden
+        && !document.querySelector("#status").hidden
+        && document.querySelector("#status").textContent === "Comment queued."),
+        "Active status remains visible while feedback controls are hidden");
+      await page.click("#general-composer-toggle");
       check(await page.eval(() => {
         for (const context of document.querySelectorAll(".original-context")) context.open = true;
         const feed = document.querySelector("#review-scroll");
@@ -1196,16 +1232,18 @@ async function verifyPendingGeneralSubmission() {
       await page.click("#general-composer-toggle");
       check(await page.eval(() => !document.querySelector("#send").disabled
         && document.querySelector("#shortcut-count").textContent === "0"
-        && document.querySelector("#general-composer").dataset.collapsed === "true"),
-        "Collapsed typed general feedback enables Send without Enter");
+        && document.querySelector("#general-composer").dataset.collapsed === "true"
+        && document.querySelector("#handoff").hidden
+        && document.querySelector(".review-footer").hidden),
+        "Hidden typed general feedback preserves Send state without exposing its actions");
+      await page.click("#general-composer-toggle");
       await page.click("#send");
       await page.wait("#review-list > .annotation");
       check(await page.eval(() => document.querySelector("#general-comment").value === ""
         && document.querySelector("#review-list > .annotation p").textContent === "Send directly."
         && document.querySelector("#review-list > .annotation").classList.contains("draft") === false
-        && document.querySelector("#general-composer").dataset.collapsed === "true"),
-        "Send submits collapsed pending feedback directly and clears only after success");
-      await page.click("#general-composer-toggle");
+        && document.querySelector("#general-composer").dataset.collapsed === "false"),
+        "Showing controls submits pending feedback directly and clears only after success");
     `);
     const first = JSON.parse(run(
       "connector", "poll", "--connection", binding.connection_id, "--wait", "0",
@@ -1231,8 +1269,12 @@ async function verifyPendingGeneralSubmission() {
       await page.click("#general-composer-toggle");
       check(await page.eval(() => !document.querySelector("#send").disabled
         && !document.querySelector("#send-end").disabled
-        && document.querySelector("#general-composer").dataset.collapsed === "true"),
-        "Collapsed final text remains sendable alongside a queued draft");
+        && document.querySelector("#general-composer").dataset.collapsed === "true"
+        && document.querySelector("#handoff").hidden
+        && !document.querySelector(".review-footer").hidden
+        && !document.querySelector("#status").hidden),
+        "Hidden final text and queued drafts retain send availability and active status");
+      await page.click("#general-composer-toggle");
       await page.eval(() => {
         const nativeFetch = window.fetch.bind(window);
         window.__nativeFetch = nativeFetch;
@@ -1250,10 +1292,15 @@ async function verifyPendingGeneralSubmission() {
       });
       await page.click("#send-end");
       await page.wait("#error:not([hidden])");
+      await page.click("#general-composer-toggle");
       check(await page.eval(() => document.querySelector("#general-comment").value === "apply"
         && !document.querySelector("#send-end").disabled
-        && document.querySelector("#general-composer").dataset.collapsed === "true"),
-        "A failed submit preserves collapsed final feedback for retry");
+        && document.querySelector("#general-composer").dataset.collapsed === "true"
+        && document.querySelector("#handoff").hidden
+        && !document.querySelector(".review-footer").hidden
+        && !document.querySelector("#error").hidden),
+        "A failed submit remains visible while hidden feedback waits for retry");
+      await page.click("#general-composer-toggle");
       await page.click("#send-end");
       await page.wait("#ended:not([hidden])");
       check(await page.eval(() => document.querySelector("#general-comment").value === ""
