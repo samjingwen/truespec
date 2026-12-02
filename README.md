@@ -109,8 +109,8 @@ To install a specific release, download that release's script and select the mat
 
 ```sh
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -LsSf \
-  https://github.com/samjingwen/truespec/releases/download/v0.1.0/install.sh |
-  TRUESPEC_VERSION=v0.1.0 sh
+  https://github.com/samjingwen/truespec/releases/download/v0.1.1/install.sh |
+  TRUESPEC_VERSION=v0.1.1 sh
 ```
 
 Verify the installed version:
@@ -122,7 +122,7 @@ truespec --version
 The installed binary does not require Rust, a C compiler, Node.js, OpenSpec, Lavish, OpenCode, or a separate frontend build.
 Tailscale is optional and is used only when private tailnet access is requested.
 
-The first release does not provide Windows, Alpine Linux, or other musl-based Linux binaries.
+Current releases do not provide Windows, Alpine Linux, or other musl-based Linux binaries.
 The Linux archives require glibc 2.35 or newer.
 
 ### Verify a release artifact
@@ -140,7 +140,7 @@ Choose one target:
 Download an archive and checksum:
 
 ```sh
-version=v0.1.0
+version=v0.1.1
 target=aarch64-apple-darwin
 base="https://github.com/samjingwen/truespec/releases/download/$version"
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLO \
