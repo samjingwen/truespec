@@ -200,12 +200,12 @@ cargo install \
   --force
 ```
 
-Project initialization requires a Git repository root.
+Manual project initialization requires a Git repository root.
 TrueSpec reads Git metadata but does not invoke the Git executable.
 
-## Initialize a repository
+## Set up TrueSpec once
 
-Run initialization once from the Git repository root:
+Run initialization once from a Git repository root to install the selected coding integration and store user-global defaults:
 
 ```sh
 truespec init --integration opencode
@@ -216,14 +216,10 @@ The first interactive run can instead present a multi-select for one or more cod
 TrueSpec stores integration choices and optional source defaults in the user-global configuration, then reuses them in other repositories.
 OpenCode is currently the only built-in integration.
 
-After global integration defaults exist, initialize another repository with:
-
-```sh
-truespec init
-```
-
-Ordinary initialization creates no repository configuration.
-It adds `truespec/.state/` to the repository's local Git exclude so review state remains repository-owned without appearing in Git status.
+After the integration is installed, start `/truespec-review` directly in another repository or linked worktree.
+The explicit review command validates that root and its effective source, adds `truespec/.state/` to the local Git exclude, creates isolated repository-owned state, registers the workspace, and opens the review.
+It creates no repository configuration and leaves Git status unchanged.
+Loading OpenCode or the TrueSpec plugin without invoking the review command creates nothing.
 
 Set a global plain Markdown source default explicitly:
 
@@ -252,8 +248,9 @@ It defaults to `openspec` for OpenSpec and `.` for Markdown.
 Repeat `--integration` to install several integrations when more become available.
 Use `--all` to install and store every supported integration globally.
 
-Initialization writes or confirms global defaults, preserves `truespec/.state/`, and installs each selected integration for the current user.
+Manual initialization writes or confirms global defaults, preserves `truespec/.state/`, and installs each selected integration for the current user.
 It also starts or reuses the shared TrueSpec service and registers the repository's stable local workspace identity.
+Use it again when changing source defaults, creating a `--repo` override, repairing integration files, or explicitly resetting unsupported state.
 OpenSpec is not a runtime dependency.
 TrueSpec discovers and reads its files directly.
 
@@ -311,9 +308,9 @@ Reliable targets relocate; ambiguous or missing targets retain their original co
 
 ## OpenCode workflow
 
-### Initialize OpenCode
+### Initialize OpenCode once
 
-From the repository root:
+From one Git repository root:
 
 ```sh
 truespec init --integration opencode
@@ -329,15 +326,15 @@ Run `/reload` if the command or skill is not immediately visible.
 
 ### Start a review
 
-In an OpenCode V2 chat located at the initialized repository root:
+In an OpenCode V2 chat located at any Git repository root or linked worktree:
 
 ```text
 /truespec-review
 ```
 
 The command takes no arguments.
-It reads `truespec/config/project.json`, ensures the shared service is healthy, and opens or resumes one workspace-scoped review paired with that exact OpenCode chat and worktree.
-Several initialized repositories can keep independent reviews open through the same service.
+It resolves an optional repository override, global defaults, or automatic source detection; safely prepares ignored local state when needed; ensures the shared service is healthy; and opens or resumes one workspace-scoped review paired with that exact OpenCode chat and worktree.
+Several repositories and worktrees can keep independent reviews open through the same service without running `truespec init` in each one.
 It does not open a browser automatically.
 The conversation shows **Starting TrueSpec review...** before attachment begins.
 After the review is fully initialized and its delivery bridge starts, the main agent responds with compact clickable Markdown links in the same conversation.
@@ -485,7 +482,7 @@ truespec down [--json]
 
 ### Upgrade from the pre-initialization MVP
 
-Run `truespec init` once from each repository root after upgrading.
+Run `truespec init` once after upgrading to refresh the installed integration.
 This release advances the private shared-service protocol.
 Stop an older running service once before initialization starts the replacement:
 
@@ -493,6 +490,8 @@ Stop an older running service once before initialization starts the replacement:
 truespec down
 truespec init --integration opencode --force
 ```
+
+Later repositories and worktrees initialize lazily when `/truespec-review` is explicitly invoked.
 
 Review databases from older schema versions are not migrated automatically.
 Normal initialization refuses an unsupported database without modifying it.
@@ -559,6 +558,7 @@ Keep `truespec/.state/` out of version control.
 The database stores document identities, anchors, drafts, immutable batch snapshots, leases, connector pairings, delivery receipts, and reviewer resolution state.
 It also stores one random workspace ID for that physical checkout and its local state.
 A fresh clone without copied state receives a different workspace ID.
+After one-time integration setup, an explicit review command creates this state lazily for each new repository or worktree.
 
 Markdown content is never copied into a TrueSpec-owned documentation tree.
 Submitted batch snapshots preserve exactly what the agent received even when the source changes later.
@@ -590,7 +590,8 @@ Deleting the recoverable global registry does not delete review history; reiniti
 - Private lifecycle, registration, and connector control routes require a random owner-only bearer credential.
 - Service configuration, runtime registration, routing metadata, and bounded logs use owner-only directories and files.
 - Global user configuration rejects symlinks, unsupported versions, unknown fields, and oversized content.
-- Default initialization updates only global configuration and local Git metadata; repository configuration is explicit through `--repo`.
+- Default manual initialization updates only global configuration and local Git metadata; repository configuration is explicit through `--repo`.
+- Explicit connector attachment may create validated, locally excluded workspace state, while passive integration startup and non-attachment operations remain side-effect free.
 - Mutating HTTP requests require the expected same-origin browser origin.
 - Browser routes use opaque workspace and review identities and never accept a filesystem path as routing authority.
 - Document routes expose only discovered Markdown documents.

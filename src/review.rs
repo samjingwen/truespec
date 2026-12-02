@@ -282,6 +282,18 @@ pub struct Submitted {
 }
 
 impl Store {
+    pub fn preflight_existing(root: &Path) -> Result<()> {
+        let path = root.join(STORE_PATH);
+        match path.symlink_metadata() {
+            Ok(_) => {
+                Self::open(root, false)?;
+                Ok(())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error).context("Cannot inspect TrueSpec review state"),
+        }
+    }
+
     pub fn open(root: &Path, create: bool) -> Result<Self> {
         let path = root.join(STORE_PATH);
         if create {

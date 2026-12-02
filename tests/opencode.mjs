@@ -383,19 +383,24 @@ fi
       },
     },
   }));
-  const markdownInit = await new Promise(resolve => {
-    execFile(binary, [
-      "init", "--source", "markdown", "--source-path", ".", "--integration", "opencode",
-    ], { env, cwd: markdownWorkspace, encoding: "utf8", timeout: 25_000 },
-    (error, stdout, stderr) => resolve({ ok: !error, text: stdout.trim() || stderr.trim() }));
-  });
-  assert.ok(markdownInit.ok, markdownInit.text);
+  const markdownState = join(markdownWorkspace, "truespec/.state/review.sqlite3");
+  assert.equal(await access(markdownState).then(() => true, () => false), false);
+  assert.equal(await access(join(markdownWorkspace, ".git/info/exclude"))
+    .then(() => true, () => false), false);
   const { data: markdownSession } = await openCode("/api/session", {
     title: "Markdown review", location: { directory: markdownWorkspace },
   });
+  await delay(200);
+  assert.equal(await access(markdownState).then(() => true, () => false), false,
+    "Passive session creation must not initialize TrueSpec state");
   const markdownChat = `/api/session/${markdownSession.id}`;
   const markdownOpened = await invoke(markdownChat);
   assert.ok(markdownOpened.ok, `${markdownOpened.text}\n${log}`);
+  assert.equal(await access(markdownState).then(() => true, () => false), true);
+  assert.equal(await access(join(markdownWorkspace, "truespec/config/project.json"))
+    .then(() => true, () => false), false);
+  assert.match(await readFile(join(markdownWorkspace, ".git/info/exclude"), "utf8"),
+    /\/truespec\/\.state\//);
   await until("Markdown TrueSpec startup notice", async () =>
     (await startupNoticesFor(markdownChat)).length === 1);
   const selectedMarkdownViewer = await until(

@@ -18,6 +18,10 @@ pub struct InitPlan {
     artifacts: Vec<InstallArtifact>,
     managed_expectations: BTreeMap<PathBuf, Option<Vec<u8>>>,
     force: bool,
+    workspace: WorkspacePlan,
+}
+
+pub struct WorkspacePlan {
     git_exclude: Option<GitExcludePlan>,
 }
 
@@ -171,7 +175,7 @@ impl InitPlan {
             artifacts: pending,
             managed_expectations,
             force,
-            git_exclude: GitExcludePlan::build(root)?,
+            workspace: WorkspacePlan::build(root)?,
         })
     }
 
@@ -191,9 +195,7 @@ impl InitPlan {
                 path.display()
             );
         }
-        if let Some(exclude) = self.git_exclude {
-            exclude.apply()?;
-        }
+        self.workspace.apply()?;
         let mut changed = Vec::new();
         for artifact in self.artifacts {
             if fs::read(&artifact.destination).is_ok_and(|existing| existing == artifact.contents) {
@@ -233,6 +235,21 @@ impl InitPlan {
             changed.push(artifact.destination);
         }
         Ok(changed)
+    }
+}
+
+impl WorkspacePlan {
+    pub fn build(root: &Path) -> Result<Self> {
+        Ok(Self {
+            git_exclude: GitExcludePlan::build(root)?,
+        })
+    }
+
+    pub fn apply(self) -> Result<()> {
+        if let Some(exclude) = self.git_exclude {
+            exclude.apply()?;
+        }
+        Ok(())
     }
 }
 
@@ -283,6 +300,9 @@ impl GitExcludePlan {
         }
         let current =
             read_optional_file(&self.path, 1024 * 1024, "Git exclude")?.unwrap_or_default();
+        if current == self.updated {
+            return Ok(());
+        }
         ensure!(
             current == self.original,
             "Git exclude changed after initialization preflight"
@@ -620,6 +640,58 @@ mod tests {
         let exclude = fs::read(root.join(".git/info/exclude")).unwrap();
         assert!(exclude.starts_with(&[0xff, b'\n']));
         assert!(exclude.ends_with(b"/truespec/.state/\n"));
+    }
+
+    #[test]
+    fn workspace_plan_applies_only_local_state_exclusion() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("repository");
+        fs::create_dir_all(root.join(".git")).unwrap();
+        WorkspacePlan::build(&root).unwrap().apply().unwrap();
+        assert_eq!(
+            fs::read(root.join(".git/info/exclude")).unwrap(),
+            b"/truespec/.state/\n"
+        );
+        assert!(!ProjectConfig::path(&root).exists());
+        assert!(!root.join("truespec/.state").exists());
+    }
+
+    #[test]
+    fn concurrent_workspace_plans_accept_only_the_exact_completed_write() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("repository");
+        fs::create_dir_all(root.join(".git")).unwrap();
+        let first = WorkspacePlan::build(&root).unwrap();
+        let matching = WorkspacePlan::build(&root).unwrap();
+        first.apply().unwrap();
+        matching.apply().unwrap();
+
+        fs::write(root.join(".git/info/exclude"), "user change\n").unwrap();
+        let conflicting = WorkspacePlan::build(&root).unwrap();
+        fs::write(root.join(".git/info/exclude"), "newer user change\n").unwrap();
+        assert!(conflicting.apply().is_err());
+        assert_eq!(
+            fs::read_to_string(root.join(".git/info/exclude")).unwrap(),
+            "newer user change\n"
+        );
+    }
+
+    #[test]
+    fn workspace_plan_updates_a_linked_worktrees_common_exclude() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().join("linked");
+        let common = fixture.path().join("common/.git");
+        let gitdir = common.join("worktrees/linked");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&gitdir).unwrap();
+        fs::write(root.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        fs::write(gitdir.join("commondir"), "../..").unwrap();
+        WorkspacePlan::build(&root).unwrap().apply().unwrap();
+        assert_eq!(
+            fs::read(common.join("info/exclude")).unwrap(),
+            b"/truespec/.state/\n"
+        );
+        assert!(!root.join("truespec/.state").exists());
     }
 
     #[test]

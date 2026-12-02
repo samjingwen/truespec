@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -754,6 +755,126 @@ fn init_detects_sources_requires_the_root_and_preserves_state() {
 }
 
 #[test]
+fn explicit_attach_lazily_initializes_but_other_connector_operations_do_not() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("repository");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    write(&root, "guide.md", "# Guide\n");
+
+    let stale = configured_command(
+        &root,
+        &[
+            "connector",
+            "--protocol",
+            "2",
+            "attach",
+            "--kind",
+            "test",
+            "--destination",
+            "stale",
+            "--label",
+            "Test",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert!(!stale.status.success());
+    assert!(!root.join("truespec/.state").exists());
+    assert!(!root.join(".git/info/exclude").exists());
+
+    command(
+        &root,
+        &[
+            "connector",
+            "poll",
+            "--connection",
+            "missing",
+            "--wait",
+            "0",
+        ],
+        false,
+    );
+    assert!(!root.join("truespec/.state").exists());
+    assert!(!root.join(".git/info/exclude").exists());
+
+    let first = attach(&root, "chat");
+    assert!(root.join("truespec/.state/review.sqlite3").is_file());
+    assert!(!root.join("truespec/config/project.json").exists());
+    assert_eq!(attach(&root, "chat"), first);
+    assert!(
+        fs::read_to_string(root.join(".git/info/exclude"))
+            .unwrap()
+            .contains("/truespec/.state/")
+    );
+    command(&root, &["down", "--json"], true);
+}
+
+#[test]
+fn explicit_attach_lazily_initializes_a_linked_worktree() {
+    let fixture = tempfile::tempdir().unwrap();
+    let linked = fixture.path().join("linked");
+    let common = fixture.path().join("common/.git");
+    let gitdir = common.join("worktrees/linked");
+    fs::create_dir_all(&linked).unwrap();
+    fs::create_dir_all(&gitdir).unwrap();
+    fs::write(
+        linked.join(".git"),
+        format!("gitdir: {}\n", gitdir.display()),
+    )
+    .unwrap();
+    fs::write(gitdir.join("commondir"), "../..").unwrap();
+    write(&linked, "guide.md", "# Linked\n");
+
+    let binding = attach(&linked, "linked-chat");
+    assert!(binding["workspace_id"].as_str().is_some());
+    assert!(linked.join("truespec/.state/review.sqlite3").is_file());
+    assert!(
+        fs::read_to_string(common.join("info/exclude"))
+            .unwrap()
+            .contains("/truespec/.state/")
+    );
+    command(&linked, &["down", "--json"], true);
+}
+
+#[test]
+fn explicit_attach_refuses_unsupported_state_before_git_changes() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("repository");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    fs::create_dir_all(root.join("truespec/.state")).unwrap();
+    write(&root, "guide.md", "# Guide\n");
+    let connection = Connection::open(root.join("truespec/.state/review.sqlite3")).unwrap();
+    connection.pragma_update(None, "user_version", 999).unwrap();
+    drop(connection);
+
+    let output = configured_command(
+        &root,
+        &[
+            "connector",
+            "attach",
+            "--kind",
+            "test",
+            "--destination",
+            "chat",
+            "--label",
+            "Test",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported"));
+    assert!(!root.join(".git/info/exclude").exists());
+    let connection = Connection::open(root.join("truespec/.state/review.sqlite3")).unwrap();
+    assert_eq!(
+        connection
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .unwrap(),
+        999
+    );
+}
+
+#[test]
 fn init_excludes_state_for_a_linked_worktree() {
     let fixture = tempfile::tempdir().unwrap();
     let fixture_root = fixture.path().canonicalize().unwrap();
@@ -1354,25 +1475,18 @@ fn a_versioned_connector_owns_its_batches_across_review_rounds() {
     );
     let nested = root.join("nested-checkout");
     fs::create_dir_all(nested.join(".git")).unwrap();
-    let uninitialized = configured_command(
-        &nested,
-        &[
-            "connector",
-            "--protocol",
-            "3",
-            "attach",
-            "--kind",
-            "test-harness",
-            "--destination",
-            "test-chat",
-            "--label",
-            "Test Harness",
-        ],
-    )
-    .output()
-    .unwrap();
-    assert!(!uninitialized.status.success());
-    assert!(String::from_utf8_lossy(&uninitialized.stderr).contains("truespec init"));
+    let lazy: Value = serde_json::from_str(&attach(&nested, "test-chat", true)).unwrap();
+    assert!(nested.join("truespec/.state/review.sqlite3").is_file());
+    assert!(!nested.join("truespec/config/project.json").exists());
+    assert!(
+        fs::read_to_string(nested.join(".git/info/exclude"))
+            .unwrap()
+            .contains("/truespec/.state/")
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&attach(&nested, "test-chat", true)).unwrap(),
+        lazy
+    );
 
     let connection = string(&binding["connection_id"]);
     let connector_poll = |seconds| {
